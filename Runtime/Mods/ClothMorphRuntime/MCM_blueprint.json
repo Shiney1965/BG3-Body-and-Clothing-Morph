@@ -1,0 +1,94 @@
+{
+    "ModName": "Body and Clothing Morph",
+    "SchemaVersion": 1,
+    "Tabs": [
+        {
+            "TabId": "general",
+            "TabName": "General",
+            "Sections": [
+                {
+                    "SectionId": "body_replacement",
+                    "SectionName": "Body replacement",
+                    "SectionDescription": "Pick the body shape for your currently controlled character. Armor and clothing are refitted automatically; the choice is stored per character in your savegame.",
+                    "Settings": [
+                        {
+                            "Id": "body_choice",
+                            "Name": "Body shape",
+                            "Type": "radio",
+                            "Default": "Vanilla",
+                            "Options": {
+                                "Choices": ["Vanilla", "SBBF", "BCB"]
+                            },
+                            "Description": "Applies immediately to your currently controlled character when changed (same effect as the !cm_setbody console command). Switch characters and change it again to set other party members."
+                        },
+                        {
+                            "Id": "revert_original",
+                            "Name": "Revert to original body",
+                            "Type": "event_button",
+                            "Options": {
+                                "Label": "Revert",
+                                "Cooldown": 3,
+                                "ConfirmDialog": {
+                                    "Title": "Revert to original body",
+                                    "Message": "Turn this mod off for your currently controlled character? Their body and clothing go back to what they were before this mod changed them.",
+                                    "ConfirmText": "Revert",
+                                    "CancelText": "Cancel"
+                                }
+                            },
+                            "Description": "Turns the mod off for your currently controlled character (same as the !cm_revert console command). The body and clothing go back to what the character had before this mod changed them, including another body mod's body. This is different from Vanilla, which applies this mod's own vanilla-shaped body and keeps managing the character. To turn the mod back on, pick SBBF or BCB above, or use the Set body: Vanilla hotkey or !cm_setbody vanilla."
+                        },
+                        {
+                            "Id": "body_tattoo_policy",
+                            "Name": "SBBF/BCB body tattoos",
+                            "Type": "radio",
+                            "Default": "Match Vanilla",
+                            "Options": {
+                                "Choices": ["Match Vanilla", "Hide on SBBF/BCB"]
+                            },
+                            "Description": "Body tattoos on the SBBF and BCB shapes.\nMatch Vanilla (default): the body shows your body tattoos.\nHide on SBBF/BCB: the body shows the character's base-game skin with the body tattoo layer turned off; KAVT's body skin is not used.\nWARNING - GITHYANKI: Hide also removes a Githyanki's natural body markings, because the game draws them the same way as tattoos.\nThe Vanilla shape is not affected by this setting. Your tattoo selection is kept: switch back to Match Vanilla to see it again."
+                        }
+                    ]
+                },
+                {
+                    "SectionId": "hotkeys",
+                    "SectionName": "Hotkeys",
+                    "SectionDescription": "Optional hotkeys. They act on your currently controlled character, exactly like the Body shape picker above. All are UNBOUND by default - assign a key here if you want them.",
+                    "Settings": [
+                        {
+                            "Id": "key_cycle_body",
+                            "Name": "Cycle body (Vanilla > SBBF > BCB)",
+                            "Type": "keybinding_v2",
+                            "Default": { "Keyboard": { "Key": "NONE", "ModifierKeys": [] } },
+                            "Options": { "ShouldTriggerOnKeyDown": true, "ShouldTriggerOnKeyUp": false, "ShouldTriggerOnRepeat": false, "BlockIfLevelNotStarted": true },
+                            "Description": "Cycles the controlled character's body shape: Vanilla -> SBBF -> BCB -> Vanilla."
+                        },
+                        {
+                            "Id": "key_set_vanilla",
+                            "Name": "Set body: Vanilla",
+                            "Type": "keybinding_v2",
+                            "Default": { "Keyboard": { "Key": "NONE", "ModifierKeys": [] } },
+                            "Options": { "ShouldTriggerOnKeyDown": true, "ShouldTriggerOnKeyUp": false, "ShouldTriggerOnRepeat": false, "BlockIfLevelNotStarted": true },
+                            "Description": "Sets the controlled character's body to Vanilla."
+                        },
+                        {
+                            "Id": "key_set_sbbf",
+                            "Name": "Set body: SBBF",
+                            "Type": "keybinding_v2",
+                            "Default": { "Keyboard": { "Key": "NONE", "ModifierKeys": [] } },
+                            "Options": { "ShouldTriggerOnKeyDown": true, "ShouldTriggerOnKeyUp": false, "ShouldTriggerOnRepeat": false, "BlockIfLevelNotStarted": true },
+                            "Description": "Sets the controlled character's body to SBBF."
+                        },
+                        {
+                            "Id": "key_set_bcb",
+                            "Name": "Set body: BCB",
+                            "Type": "keybinding_v2",
+                            "Default": { "Keyboard": { "Key": "NONE", "ModifierKeys": [] } },
+                            "Options": { "ShouldTriggerOnKeyDown": true, "ShouldTriggerOnKeyUp": false, "ShouldTriggerOnRepeat": false, "BlockIfLevelNotStarted": true },
+                            "Description": "Sets the controlled character's body to BCB."
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
