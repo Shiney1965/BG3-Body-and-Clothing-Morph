@@ -111,13 +111,16 @@ local function effectiveVisuals(equipment, sourceRace, fallbackRace)
     return readArray(sourceRace) or readArray(fallbackRace)
 end
 
-local function buildArray(registration, choice, source)
-    local mature, matureChanged = EquipRace.BuildMappedArray(choice, source)
+-- v4.28 (1.4.7): templateId = the item's root template; the indices a per-template rule decided
+-- (EquipRace.BuildMappedArray) are not replaced by this provider's map.
+-- familyId: a per-template row that does not name this family is ignored (its mesh was not measured on this body).
+local function buildArray(registration, choice, source, templateId, familyId)
+    local mature, matureChanged, decided = EquipRace.BuildMappedArray(choice, source, templateId, familyId)
     local map = registration.maps[choice]
     local out, providerChanged = {}, false
     for index, original in ipairs(source) do
         local replacement = map[lc(original)]
-        if replacement ~= nil then
+        if replacement ~= nil and not (decided ~= nil and decided[index]) then
             out[index] = replacement
             providerChanged = true
         else
@@ -127,7 +130,8 @@ local function buildArray(registration, choice, source)
     return out, (matureChanged or providerChanged)
 end
 
-local function injectTemplate(familyId, choice, template, overwrite)
+-- checkStale (v4.28, the blanket pass only): see EquipRace.IsListedOutfit.
+local function injectTemplate(familyId, choice, template, overwrite, checkStale)
     local registration = owner(familyId)
     local definition = Registry.GetOfficialDefinition()
     if registration == nil or definition.id ~= familyId or template == nil then return "skipped" end
@@ -138,10 +142,14 @@ local function injectTemplate(familyId, choice, template, overwrite)
     if minted == nil then return "skipped" end
     local existing
     pcall(function() existing = equipment.Visuals[minted] end)
-    if existing ~= nil and not overwrite then return "present" end
+    local keepExisting = existing ~= nil and not overwrite
+    if keepExisting and not (checkStale and EquipRace.IsListedOutfit(template, choice, familyId)) then return "present" end
     local source = effectiveVisuals(equipment, definition.sourceEquipRace, definition.fallbackEquipRace)
-    if source == nil then return "skipped" end
-    local array, changed = buildArray(registration, choice, source)
+    if source == nil then return keepExisting and "present" or "skipped" end
+    local templateId = nil
+    pcall(function() templateId = tostring(template.Id) end)
+    local array, changed = buildArray(registration, choice, source, templateId, familyId)
+    if keepExisting then return EquipRace.SameArray(existing, array) and "present" or "stale" end
     local ok = pcall(function() equipment.Visuals[minted] = array end)
     if not ok then return "skipped" end
     return changed and "refit" or "injected"
@@ -164,12 +172,19 @@ function M.RunBlanketPass(familyId, choice, force)
     local ok = pcall(function() all = Ext.Template.GetAllRootTemplates() end)
     if not ok or all == nil then return false end
     local total, refit, copied, skipped = 0, 0, 0, 0
+    EquipRace.TakeDecisionLines("")   -- v4.28: count this pass only
+    local rebuild = force or stale
     for _, template in pairs(all) do
         local isItem = false
         pcall(function() isItem = template.TemplateType == "item" end)
         if isItem then
             total = total + 1
-            local result = injectTemplate(familyId, choice, template, force or stale)
+            local result = injectTemplate(familyId, choice, template, rebuild, not rebuild)
+            if result == "stale" then
+                Log(("BlanketPass(%s/%s): arrays from before this load differ from the present rules; rebuilding all.")
+                    :format(familyId, choice))
+                return M.RunBlanketPass(familyId, choice, true)
+            end
             if result == "refit" then refit = refit + 1
             elseif result == "injected" then copied = copied + 1
             elseif result == "skipped" then skipped = skipped + 1 end
@@ -181,6 +196,7 @@ function M.RunBlanketPass(familyId, choice, force)
     passRevision[familyId][choice] = EquipRace.GetMappingRevision()
     Log(("BlanketPass(%s/%s): total=%d refit=%d copied=%d skipped=%d")
         :format(familyId, choice, total, refit, copied, skipped))
+    for _, line in ipairs(EquipRace.TakeDecisionLines("BlanketPass(" .. familyId .. "/" .. choice .. ")")) do Log(line) end   -- v4.28
     return true, true
 end
 
@@ -280,8 +296,9 @@ function M.SetClothed(char, choice, record, opts)
     local template = getTemplate(char)
     if template == nil then return false end
     local current = M.ReadEquipRace(char)
+    local game = EquipRace.NoteForeignRace(current, record)   -- v4.29: another body mod's race -> the game race behind it
     if record.FamilyOrigEquipRace == nil and not Registry.IsMintedEquipmentRace(current) then
-        record.FamilyOrigEquipRace = current
+        record.FamilyOrigEquipRace = game
     end
     if record.FamilyOrigEquipRace == nil then
         record.FamilyOrigEquipRace = Registry.SafeSourceEquipmentRace()
@@ -310,11 +327,12 @@ function M.Restore(char, record)
     local template = getTemplate(char)
     if template == nil then return false end
     local target = record.FamilyOrigEquipRace or Registry.SafeSourceEquipmentRace()
-    local ok = pcall(function() template.EquipmentRace = target end)
+    target = EquipRace.RestoreTarget(char, M.ReadEquipRace(char), record, target)   -- v4.29; nil = not our clothes, write nothing
+    local ok = target == nil or pcall(function() template.EquipmentRace = target end)
     if not ok then return false end
     record.FamilyClothedChoice = nil
     record.BodyFamilyId = nil
-    M.RefreshEquipment(char)
+    if target ~= nil then M.RefreshEquipment(char) end
     return true
 end
 

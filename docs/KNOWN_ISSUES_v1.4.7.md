@@ -1,11 +1,11 @@
-# Known issues and out-of-scope notes — v1.4.5
+# Known issues and out-of-scope notes — v1.4.7
 
 Read this before reporting a bug. Several of the things people report most often are either working as
 designed, or are limitations of the source item rather than of the morph.
 
 ---
 
-## Race support — what v1.4.5 does and does not cover
+## Race support — what v1.4.7 does and does not cover
 
 ### Supported
 
@@ -13,12 +13,16 @@ designed, or are limitations of the source item rather than of the morph.
 - **Githyanki females**, including Lae'zel.
 - **Standard-body Tiefling females.** Body switching between Vanilla, SBBF and BCB works, and the
   bodies ship inside the main pak, so BCBPak is not required for this. In v1.4.1 and v1.4.2 setting
-  the body removed the character's tail; v1.4.3 restores it — see *New in v1.4.3* below.
+  the body removed the character's tail; v1.4.3 restores it — see *New in v1.4.3* below. In v1.4.5 the tail was
+  missing again on the Hide bodies and on the bodies for a Tiefling Tav whose body comes from KAVT; v1.4.7 restores it
+  there — see *New in v1.4.7* below.
 - **Base-game body armour on Tieflings**, which routes through the human female refit library.
 - **Tiefling underwear** — 35 refit rows, new in v1.4.1.
 
 ### Not supported
 
+- **Dwarf, halfling, gnome, dragonborn and half-orc females.** This mod has no body for them. A shape pick on one
+  still changes her clothes to fits made for the human body; press Revert to undo it.
 - **Strong-body Tieflings, including Karlach.** The mod recognises only the standard Tiefling female
   build — internally it matches body type 1, body shape 0, and returns nothing for anything else.
   Anything else is left alone, deliberately, rather than given a body that would not fit. This is the
@@ -31,6 +35,146 @@ designed, or are limitations of the source item rather than of the morph.
 nothing it does can affect boots or helmets. A few items are assigned to the head or foot slot but
 render on the body; if one of those misbehaves, please report it by name so it can be excluded
 explicitly.
+
+---
+
+## New in v1.4.7 — Sindae's re-cut outfits, Eve Body, BG3 Jiggle Physics, two fixes
+
+### Sindae's re-cut outfits: what is covered
+
+Sindae made many outfits by re-cutting base-game clothes, for example Ribcage Armour and Hide Pants. They come with
+**BCBPak** and with **BCB Unique Tav Data**. The outfits below need the main file 1.4.7.0 **and** the Sindae add-on
+1.4.7.0; for BCB mode the main file alone is enough.
+
+- **BCB mode:** with BCBPak, 75 of these outfits show Sindae's own meshes. With BCB Unique Tav Data they already did,
+  apart from the six named under the limits, and Juicy Thicc Deva Outfit now does too.
+- **Vanilla and SBBF modes:** an outfit gets fits made from Sindae's own meshes only when every piece of it has one.
+  That is so for 45 outfits on Vanilla and 49 on SBBF with BCBPak, and for 44 and 47 with BCB Unique Tav Data. A few
+  pieces use a fit this mod already had.
+- **The game's own clothes** are not part of this. They are handled as before in every mode, also when they use the
+  same piece as one of Sindae's outfits.
+
+**Fits on both Vanilla and SBBF, with either mod (42 outfits):** Alternate Isobel Outfit; Astarion Shirt and Skirt;
+Astarion's Shirt Bottomless; Baldurian Princess Platemail; Bandit Armour; Bard Dress; Bard Ensemble; Blacksmith Apron;
+Blouse and Panties; Blouse and Torn Skirt; Bra and Culottes; Coat and High Waisted Pants; Corset, Frilly Shirt, and
+Leggings; Crop Top and Pants; Crop Top and Shorts; Crotchless Hide Pants; Daisy Playsuit; Deep V Shirt and Sarong;
+Doublet and Panties; Fancy Robe and Accessories; Fancy Shirt and Leggings; Frilly Shirt and Leggings; Full Length
+Plate Boots; Leather Bustier and Plate Boots; Long Shirt and Metal Leg Straps; Long Skirt and Battle Bra; Open Dress;
+Plate Corset; Plate Set; Princess Platemail; Puffy Shirt with Corset and Medium Skirt; Puffy Shirt with Corset and
+Pants; Rags and Hide Pants; Ribcage Armour and Hide Pants; Rich Dress; Rich Shirt Bottomless; Ruined Outfit; Shar Robe
+and Cut Offs; Short Robe and Metal Leg Straps; Short Skirt and Short Corset; Topless Torn Skirt; Torn Clothing.
+
+**Fits in some cases only.** Where no fit is listed, the outfit looks as in v1.4.5.
+
+| Outfit | Fits with BCBPak | Fits with BCB Unique Tav Data |
+|---|---|---|
+| `ARM_Demon_A_KEL` (internal name) | SBBF | none |
+| Bottomless Myrkul Cultist | SBBF | SBBF |
+| Druid Body Armour | SBBF | SBBF |
+| Leather Strap Body | SBBF | SBBF |
+| Myrkul Cultist Outfit | SBBF | SBBF |
+| Office Lady with Jacket | Vanilla, SBBF | none |
+| Skimpy Druid Outfit | SBBF | SBBF |
+| Skimpy Halsin Set | Vanilla | Vanilla |
+| Strap Bra and Capris | Vanilla | Vanilla |
+
+**No new fit on Vanilla and SBBF; these look as in v1.4.5 there:** Absolute Robe and Shorts; Bane Chest and Skirt;
+Bhaal Robe; Blouse and Short Skirt; Coat and Panties; Corset and Capris (both items); Corset and Fluffy Skirt; Corset
+and Skirt; Druid Guardian Armour; Druid Guardian Armour Pantsless; Elaborate Wavemother Dress; Jacket and Panties;
+Juicy Thicc Deva Outfit; Mizora Body Transform; Myrkul Breastplate w/ Platform Heels; Open Jacket and Low Rise Velvet
+Pants; Street Walker Outfit; Tattered Jacket with Culottes.
+
+**Every piece already had a fit before v1.4.7:** Bhaal Rags; Devil Blacksmith; Form Fitting Top and Sarong; Gortash's
+Sorcerer Outfit; Heavy Jacket and Sarong; Shadowheart's Cheer Uniform. They change only in BCB mode with BCBPak,
+except Form Fitting Top and Sarong, which does not change.
+
+### Sindae's re-cut outfits: limits
+
+- **Tieflings** keep the earlier look where the new fit is not used for them: Ribcage Armour and Hide Pants (Vanilla
+  and SBBF); Strap Bra and Capris (Vanilla); Alternate Isobel Outfit, Bottomless Myrkul Cultist, Leather Strap Body,
+  Myrkul Cultist Outfit and, with BCBPak, `ARM_Demon_A_KEL` (SBBF).
+- **Githyanki** use the same fits as humans, because they share the human clothing route. Some of these outfits
+  therefore fit a Githyanki less well on Vanilla and SBBF, with skin showing through the cloth or less cover at the
+  bust, for example Short Skirt and Short Corset, Alternate Isobel Outfit, and Ribcage Armour and Hide Pants.
+- **Seen from the side,** these fits show more of the nipple than Sindae's own fit: Astarion Shirt and Skirt,
+  Astarion's Shirt Bottomless, Blacksmith Apron and Rich Dress (Vanilla and SBBF); Alternate Isobel Outfit, Doublet
+  and Panties, Fancy Shirt and Leggings, and Short Robe and Metal Leg Straps (Vanilla); Bottomless Myrkul Cultist,
+  Leather Strap Body, Myrkul Cultist Outfit, and Ribcage Armour and Hide Pants (SBBF).
+- **Panties of the Hide Pants** (Ribcage Armour and Hide Pants, Rags and Hide Pants): in BCB mode with BCBPak the
+  whole outfit, panties included, comes from BCBPak itself, and this mod does not change it. On Vanilla and SBBF with
+  BCBPak, the fitted panties use the game's own cloth material.
+- **Juicy Thicc Deva Outfit** exists only in BCB Unique Tav Data. It brings its own body and has no Vanilla or SBBF
+  fit. In BCB mode it shows Sindae's mesh, except when BCBPak loads below BCB Unique Tav Data; then it looks as in
+  v1.4.5.
+- **With BCB Unique Tav Data alone,** six outfits contain a base-game piece and look as in v1.4.5 in every mode:
+  `ARM_Demon_A_KEL`, Corset and Fluffy Skirt, Druid Guardian Armour, Druid Guardian Armour Pantsless, Office Lady with
+  Jacket, and Open Jacket and Low Rise Velvet Pants.
+- **With both BCBPak and BCB Unique Tav Data** (you need only one of them), BCBPak below BCB Unique Tav Data is the
+  recommended order. In the other order Office Lady with Jacket has no fit on Vanilla and SBBF, and Juicy Thicc Deva
+  Outfit shows Sindae's mesh in BCB mode; the numbers are then 44 outfits on Vanilla and 48 on SBBF.
+- **A later version of Sindae's mods:** the fits are made from the meshes Sindae's mods had when this release was
+  made. If a later version changes a mesh but keeps its file name, Vanilla and SBBF modes keep showing the older cut.
+  If it changes the file name or path, the outfit goes back to its earlier look.
+- **An outfit you opted out** with `!cm_optout` stays opted out. Wear it and run `!cm_optout off` to get the new fit.
+
+### Eve Body
+
+**Eve Body** (Nexus 27679) and this mod are both body switchers, so use one of them per character. They can be
+installed together, in any order relative to each other. The following is made for Eve Body 8.
+
+- **Both on for one character:** when you pick a shape for a character who has Eve Body switched on, this mod is in
+  control of the body and the clothes. A message says so, at the pick or when a save with such a
+  character loads, once per character on your PC, in Mod Configuration Menu's notification window. If that window
+  cannot be shown, the text goes to the Script Extender console instead, and can come again. It names the character and
+  says how to use only one of the two mods.
+- **Revert** in the same session as the pick brings Eve Body's body and clothes back at once. If you have loaded the
+  save since the pick, Revert gives the character's normal body with the game's clothes, and Eve Body's look returns
+  at the next load.
+- **Eve Body's switch flipped while this mod is in control** is sorted out at the next load. Until then the
+  character's body can fall back when the game rebuilds the character.
+- **With KAVT or another Unique Tav body on the same character,** skin and tattoos can be wrong from a pick until the
+  next load.
+- **Skin:** a character on Eve Body's elf body or Shadowheart's Eve Body keeps her own skin on this mod's bodies.
+- **Eve Body removed from a playthrough:** before you remove it, switch its toggle (Passives row of the hotbar) off for
+  every character that uses it, and save. This mod no longer keeps Eve Body's clothing setting as a character's
+  original, and corrects an older record when the save loads. A character with a record in this mod, but with no shape
+  set, who still has Eve Body's setting gets the game's setting back at the load.
+- **Eve Gith Body** (Nexus 27704) and **Eve Half-Orc Body** (Nexus 27758) are recognised in the same way. Half-Orc
+  females are still not supported: a shape pick on one changes her clothes, but this mod has no body for her. Use
+  Revert.
+
+### Eve Body Global
+
+Eve Body Global changes the game's own regular female bodies and their clothes, for NPCs too. On the **Vanilla** shape
+this mod now shows its copies of the game's own clothes with it, as it does with BCBPak. This mod's SBBF and BCB
+bodies and fits are the same with it.
+
+- **What stays Eve-shaped on Vanilla:** 400 of the 877 human garments Eve Body Global changes, mostly boots, gloves
+  and headwear, and 39 of its 40 Tiefling-only ones have no copy in this mod.
+- **On SBBF and BCB,** garments this mod has no fit for are Eve-shaped too.
+
+### BG3 Jiggle Physics
+
+BG3 Jiggle Physics (Nexus 27854) and this mod can be installed side by side.
+
+- This mod's bodies, and the clothes it has fitted meshes for, do not have the bones that BG3 Jiggle Physics moves, so
+  they do not move with it. Clothes that use the game's own mesh files do have them: most clothes on the Vanilla
+  shape, and pieces without a fit on SBBF and BCB. They can move over a body that does not. For a character in the
+  game's shape that moves with BG3 Jiggle Physics, use **Revert**, not **Vanilla**.
+- **Do not run its Patcher on this mod's paks.** The Patcher names its work files by file name only, and this mod has
+  many files with the same name in different folders (one per body shape), so the body shapes can get mixed up.
+
+### The two fixes of v1.4.7
+
+- **The Tiefling tail.** In v1.4.5 a female Tiefling had no tail, and the patch of body where the tail attaches was
+  missing, in two cases: on SBBF and BCB with the tattoo setting **Hide on SBBF/BCB**, and, for a female Tiefling Tav
+  to whom KAVT gives its Tiefling body, on all three shapes (Vanilla, SBBF and BCB). v1.4.7 attaches the game's own
+  female Tiefling tail to every Tiefling body of this mod. With KAVT this is the game's tail, not KAVT's; see *With a
+  mod that gives Tieflings its own body and tail*, under *New in v1.4.3*.
+- **A body mod turned off for a while.** In v1.4.5, loading a save while the body mod that gave a character her
+  original body (for example KAVT) was turned off, and then saving, made the save forget that body. Since v1.4.7 the
+  remembered original body stays in the save and is used again when the body mod is back. See *A body mod removed from
+  a playthrough*, under *New in v1.4.4*, which also says what to do with a save that v1.4.5 already changed.
 
 ---
 
@@ -132,7 +276,7 @@ character's game body decides it, not the race. Everyone else gets the same bodi
   not apply to them.
 - **With KAVT or another body replacer:** what counts is the body the character had when its shape was first set in
   that save. A Tav whose body was another replacer's player body at that point keeps the human-skinned bodies, as in
-  v1.4.3. An elf Tav whose body was KAVT's player body gets KAVT's skin on Match Vanilla, since v1.4.5 also on the
+  v1.4.3 (since v1.4.7 this does not apply to Eve Body's elf body: see *Eve Body*, under *New in v1.4.7*). An elf Tav whose body was KAVT's player body gets KAVT's skin on Match Vanilla, since v1.4.5 also on the
   Vanilla shape, and since v1.4.5 her own elf game skin on Hide (see *KAVT's skin: which characters get it*, under *New in v1.4.5*). A character first set
   without KAVT keeps its skin-matched body when you later play with KAVT, and Revert puts the game's own body back,
   also over KAVT's. Shadowheart is not on KAVT's player bodies, so with KAVT she gets her own-skin body.
@@ -156,6 +300,13 @@ loading another save.
 Saves in which the character has a stored shape (SBBF, BCB or Vanilla, not Revert) are not affected either way: the
 mod applies that save's own shape when it loads.
 
+**Clothes are not put back.** The above covers the body only. If you pick a shape and then, in the same game session,
+load a save in which the character has no shape from this mod (for example one made before the pick), she can show her
+own body in clothes fitted for the picked shape. Revert then says that this mod has not changed the character, and if
+Eve Body is switched on for her in that save, its body does not appear. **After a pick, restart the game before you
+load a save made before it.** If it has already happened, restart the game and load that save again. If you picked a
+shape in that state and saved, restart the game, load that save and press Revert.
+
 ### Characters that share a body model
 
 A body pick is stored on the character's body model (the game's CharacterVisual), which the game can share between
@@ -166,9 +317,10 @@ appearance (for example a different race or subrace).
 ### The remembered original body
 
 The first time you pick a shape for a character in a save, the mod remembers the body the character had then, and
-Revert puts that body back (since v1.4.5, if that body no longer exists, the mod takes the original again from the
-body the game gives the character now; see *A body mod removed from a playthrough*). Revert then forgets it, and the next pick remembers the body shown at that time. The
-console command `!cm_resetorig` (optionally with a character GUID) forgets it without changing the body.
+Revert puts that body back. If that body is not loaded (its body mod is turned off or was removed), the mod keeps it
+in the save but does not use it; see *A body mod removed from a playthrough*. Revert forgets the remembered body
+once it has put a body back, and the next pick remembers the body shown at that time. The console command `!cm_resetorig` (optionally with
+a character GUID) forgets it without changing the body.
 
 **Which character the console commands act on.** In the client console, `!cm_resetorig` and `!cm_revert` with no
 argument (or with `selected`) act on the character you control. In the server console they act on the host's
@@ -192,22 +344,37 @@ character's own body, and the warning stops.
 ### A body mod removed from a playthrough
 
 If you pick a shape while a body mod is installed — for example KAVT, BCB Unique Tav Data or another mod that
-replaces player bodies — the remembered original is that mod's body. If you then remove that mod from the playthrough,
-that body no longer exists. Since v1.4.5 the mod checks this: when the remembered original is not loaded, it
-forgets it (the Script Extender log says so at each load until the game is saved) and takes the original again from the body the game gives the
-character now, so Revert does not put back the missing body, and a character on the elf body gets her own skin again.
-If the game's body cannot be read at that moment (the character still shows one of this mod's bodies), Revert uses
-this mod's vanilla-shaped body for her race. A record of body changes kept for other saves whose original is not
-loaded is dropped, and nothing is touched.
+replaces player bodies — the remembered original is that mod's body. If that mod is then removed from the
+playthrough, or only turned off, that body is not loaded. The mod checks this at each save load:
 
-**Loading and saving with that body mod turned off.** The same happens when the body mod is only turned off: if you
-load a save while it is off (for example KAVT, turned off while you sort out another problem) and then save the game,
-that save forgets the mod's body as the character's original. When you turn the mod back on, the character keeps the
-original taken without it: a Tav who had KAVT's body keeps the base-game skin and the game's tattoo sheet (so she can
-show the large full-body pattern), and Revert puts back the game's body instead of KAVT's. To get the mod's body back
-as her original, turn the mod on and follow *If the remembered original is wrong*, under *The remembered original
-body*, above: `!cm_revert` (or `!cm_resetorig`) on that character, wait until its clothes are back on, **save the
-game**, quit to desktop, start the game, load that save, then pick the shape again.
+- The remembered original **stays in the save**. While it is not loaded the mod does not use it and never puts it
+  back.
+- Meanwhile the mod uses the body the game gives the character now: Revert puts that body back, and a character on
+  the elf body gets her own skin. If the game's body cannot be read at that moment (the character still shows one of
+  this mod's bodies), Revert uses this mod's vanilla-shaped body for her race.
+- The Script Extender log says so at each save load, and `!cm_status` shows the remembered original as
+  `(not loaded; kept; using <body>)`.
+- When the body mod is loaded again, the mod uses the remembered body again: the character gets that mod's skin and
+  tattoo sheet on this mod's bodies as before, and Revert puts back that mod's body. No steps are needed.
+- A record of body changes kept for other saves whose original is not loaded is dropped, and nothing is touched.
+
+**If the body mod is gone for good,** the log line appears at each load of that save. To stop it, Revert the
+character once (or run `!cm_resetorig` on it), pick the shape again and save the game: the mod then remembers the
+body the game gives the character now.
+
+**Revert or `!cm_resetorig` while the body mod is turned off** forgets that mod's body for the character, like any
+Revert. A shape picked after that, while the body mod is still off, remembers the game's body. With the body mod
+back on, the character then counts as one whose shape was first set without it: a human, half-elf, elf or drow Tav
+keeps the base-game skin and the game's tattoo sheet (she can show the large full-body pattern), and Revert puts back
+the game's body. To avoid this, turn the body mod back on before you pick the shape again; a shape picked with the
+body mod on remembers that mod's body.
+
+**Saves that were loaded and saved with v1.4.5 while the body mod was turned off.** v1.4.5 forgot the body mod's body
+in that case and remembered the game's body instead, so such a save is in the state described in the previous
+paragraph. v1.4.7 does not change it. To get the body mod's body back as the character's original, turn the body mod
+on and follow *If the remembered original is wrong*, under *The remembered original body*, above: `!cm_revert` (or
+`!cm_resetorig`) on that character, wait until its clothes are back on, **save the game**, quit to desktop, start
+the game, load that save, then pick the shape again.
 
 ### SBBF garments that can still clip at the buttocks
 
@@ -230,7 +397,7 @@ common Half Plate Armour +1 and the Rogue's Leather Armour carry no cloth data, 
 
 ### Scale Mail +1 in SBBF shape
 
-Scale Mail +1 is unchanged in v1.4.4 and v1.4.5. In SBBF shape the trousers show slightly through the mail at the back of the
+Scale Mail +1 is unchanged in v1.4.4, v1.4.5 and v1.4.7. In SBBF shape the trousers show slightly through the mail at the back of the
 thigh. **Workaround: use Vanilla mode for this item.**
 
 ### Distance meshes of the re-lifted SBBF garments
@@ -274,7 +441,8 @@ Two BCB files were **not** refitted and are still fitted to the old opening: `TI
 Some mods give Tieflings their own body model and their own tail — for example **KAVT NVP** (its pak is
 `unique_tav.pak` — not to be confused with Sindae's **BCB Unique Tav Data**, which is a different mod and is
 discussed further down this page). While one of this mod's three shapes is set, the character has this mod's body,
-and the tail shown is **the game's own female Tiefling tail**, not that mod's tail.
+and the tail shown is **the game's own female Tiefling tail**, not that mod's tail. Since v1.4.7 this holds for
+every Tiefling body of this mod, the Hide bodies and the bodies that read KAVT's tattoo sheet included.
 
 To go back to that mod's body and tail, use the MCM **Revert** button or `!cm_revert`.
 
@@ -296,7 +464,7 @@ Outfit's mesh).
 
 ### Five BCB garments where bust skin can still show
 
-In these BCB meshes skin can show in front of the cloth at the bust. They are **not fixed** in v1.4.3, v1.4.4 or v1.4.5:
+In these BCB meshes skin can show in front of the cloth at the bust. They are **not fixed** in v1.4.3, v1.4.4, v1.4.5 or v1.4.7:
 
 | Garment | Mesh (BCB) |
 |---|---|
@@ -337,6 +505,9 @@ and orange variants, Lae'zel's Underwear, Wyll's Underwear, Minsc's Underwear an
 In **SBBF** and **BCB** modes the underwear rows fit correctly. Everything in this group is clean on
 human-family females.
 
+Some of Sindae's re-cut outfits also fit Githyanki less well; see *Sindae's re-cut outfits: limits*, under *New in
+v1.4.7*.
+
 A Githyanki-specific clothing route is tracked as future work. **Workaround: use SBBF or BCB mode.**
 
 ---
@@ -350,17 +521,17 @@ scheduled; please do not report it as a refit failure.
 
 ---
 
-## The fourteen BCBPak-only underwear refits
+## The fourteen underwear refits for BCBPak and Eve Body Global
 
 With **BCBPak** installed, the main file (since v1.4.1) adds 14 extra underwear refits that replace BCBPak's versions
 of base-game underwear with the game's own meshes in **Vanilla** mode. They carry no new geometry — they point at
-Larian's own unmodified meshes.
+Larian's own unmodified meshes. Since v1.4.7 they are also added with **Eve Body Global**.
 
-Without BCBPak these rows never register: the Script Extender log reads
+Without either mod these rows never register: the Script Extender log reads
 `RegisterExternalRefits(BuiltinHumanUnderwear): added=28` rather than `added=42`.
 
-**`!cm_bcbpak on|off` cannot toggle these 14 rows.** The BCBPak check for them runs once when the session
-loads, and the toggle re-runs only the vanilla blanket pass, never the external registration. Restart the
+**`!cm_bcbpak on|off` cannot toggle these 14 rows.** The check for them runs once when the session
+loads, and the toggle re-runs only the clothing passes, never the external registration. Restart the
 session instead.
 
 ---
@@ -371,11 +542,15 @@ session instead.
 those garments in **Vanilla** mode, and has done since the clean-vanilla clones landed — this is not
 new in v1.4.1. In **SBBF** mode it does not: **42** of the base-game garments BCBPak redefines have a
 Vanilla correction but no SBBF one, so on an SBBF body they are drawn with BCBPak's BCB-shaped art. A
-further **42** have no correction in any mode (18 base-game — mostly Githyanki — and 24 of BCBPak's
-own). **Six** render as nothing at all, because BCBPak points them at a file that is not in the pak:
+further **42** have no correction in any mode (18 base-game — mostly Githyanki — and 24 of BCBPak's own,
+mostly footwear; since v1.4.7 two of these 24 are fitted as part of the outfits listed under *New in
+v1.4.7*). **Six** render as nothing at all, because BCBPak points them at a file that is not in the pak:
 the two Leather Armour sleeve pieces (in all three modes) and the two Shadowheart Chain Shirt sleeve
 pieces, the Flaming Fist leather sleeves and Orin's jewellery (in SBBF and BCB modes). In **BCB** mode
 everything in this group is correct.
+
+This section is about the game's own garments. Sindae's outfits that are built on them are under *Sindae's re-cut
+outfits*, in *New in v1.4.7*.
 
 **Workaround: use BCB mode with BCBPak.** Closing the SBBF gap is planned.
 
@@ -410,8 +585,8 @@ It is excluded as well: it has no refit and keeps Sindae's own shape in Vanilla,
 ### Bimbo-fit outfits of Sindae's Imported Outfits are not refitted
 
 The Bimbo-fit outfits of Sindae's **Imported Outfits** have no route. They keep their own shape on every
-body. What the Sindae add-on does refit of Sindae's Imported Outfits since v1.4.3 is under *Sindae add-on
-1.4.3.0*, below.
+body. What the Sindae add-on does refit of Sindae's Imported Outfits since v1.4.3 is under *Sindae add-on:
+what it covers, and what it does not*, below.
 
 ---
 
@@ -443,7 +618,7 @@ underwear and garment, so put the combination on to check it.
 Since v1.4.4 the mod puts the original body back when another save loads in the same game session. It leaves the body
 alone when another mod changed it after this mod (that mod's body then stays), when the mod list changed without a
 game restart, or when its record file cannot be saved. In the last two cases this mod's body can still show in the
-other save until the game is restarted.
+other save until the game is restarted. Fitted clothes can carry over too, without any of these conditions.
 Details and what to do: *Loading another save in the same game session*, under *New in v1.4.4* above.
 
 ### Per-save opt-outs can carry over into another save until the game is restarted
@@ -503,7 +678,7 @@ these.**
 
 ### SCO coverage — what the add-on does not do
 
-*Note added in v1.4.3:* the SCO add-on of this release (and of v1.4.4 and v1.4.5) is v1.4.3 (first published on 2026-11-16). It changes
+*Note added in v1.4.3:* the SCO add-on of this release (and of v1.4.4, v1.4.5 and v1.4.7) is v1.4.3 (first published on 2026-11-16). It changes
 some of the entries below: with BCBScantily loaded below Scantily Camp Outfit, the Bard Dress (both items) and both
 Nurse Dress items follow the body setting, and the Mizora Dress whose mesh is `Mizora_Dress_Alt` shows Scantily Camp
 Outfit's original shape in SBBF. Its own changelog, `CHANGELOG_SCO_addon_v1.4.3.md` (in the SCO add-on zip and in
@@ -546,11 +721,12 @@ Five items clip or mismatch and are **not fixed in this release**: the Wedding B
 the Serious Business Lady outfit and the Sexy Catsuit (groin/genital clipping in Vanilla and/or SBBF), and
 the Jeweled Dancer Alt (colour mismatch between BCB and the other modes).
 
-### Sindae add-on 1.4.3.0 — what it covers, and what it does not
+### Sindae add-on: what it covers, and what it does not
 
 The Sindae add-on registers up to three sources, each only when its mod is in the load order: the original 154
 garments (always registered; they take effect where BCBPak or BCB Unique Tav Data supplies the garment), **Sindae's Imported Outfits** (new in v1.4.3) and **21 pieces of BCB Unique
-Tav Data** (new in v1.4.3).
+Tav Data** (new in v1.4.3). Since v1.4.7 it also has fits for whole outfits that Sindae re-cut from base-game clothes; see
+*Sindae's re-cut outfits: what is covered*, under *New in v1.4.7*.
 
 **Sindae's Imported Outfits** (Nexus 18009; the refits were built from its 2026-10-10 version). 21 items are routed,
 through 17 of its visuals:
@@ -582,7 +758,8 @@ and Tank Top and Skirt; in SBBF mode: Boss Business Lady.
 
 **21 pieces of BCB Unique Tav Data.** BCB Unique Tav Data gives some of Larian's garments its own ids. 21 of those
 pieces now follow the body mode, using the main file's fits of the same Larian garment; BCB mode keeps Sindae's own
-mesh. Only pieces whose design matches Larian's were routed.
+mesh. Only pieces whose design matches Larian's were routed. Where an outfit has one of the new fits of v1.4.7, that fit is
+used instead.
 
 | Piece (internal mesh name) | Items that wear it |
 |---|---|
@@ -607,11 +784,11 @@ mesh. Only pieces whose design matches Larian's were routed.
 | `HUM_F_CLT_Refugees_Corset_A` | Short Skirt and Short Corset |
 | `HUM_F_CLT_Refugees_Corset_B` | Puffy Shirt with Corset and Medium Skirt, Puffy Shirt with Corset and Pants |
 
-- **Strap Bra and Capris keeps Sindae's own shape in SBBF mode.** Its Vanilla route stays.
-- **Mixed outfits.** 20 of the 26 items that wear one of these pieces also wear a piece that is not routed and keeps
-  Sindae's BCB shape in every mode — for example the capris of Strap Bra and Capris, the boots of Plate Set, the
-  cut-off pants of Shar Robe and Cut Offs. In Vanilla and SBBF mode the two pieces are then fitted to different
-  bodies.
+- **Strap Bra and Capris keeps Sindae's own shape in SBBF mode.** On Vanilla the whole outfit is fitted since v1.4.7.
+- **Mixed outfits.** Some outfits without a new fit in v1.4.7 wear one of these pieces together with a piece that
+  keeps Sindae's BCB shape in every mode: Corset and Skirt, Blouse and Short Skirt, Elaborate Wavemother Dress, and
+  Elven Chain and Boots (Vanilla and SBBF), and Skimpy Halsin Set (SBBF). In Vanilla and SBBF mode the two pieces are
+  then fitted to different bodies.
 
 ### Sindae add-on with BCB Unique Tav Data instead of BCBPak — the coverage boundary
 
@@ -628,9 +805,9 @@ so with BCB Unique Tav Data alone:
   `HUM_F_ARM_RobeA2Body_BCB_KEL`, `HUM_F_CLT_TinyBikini_BCB_KEL`, `HUM_F_CLT_ScantilyGithThong_BCB_KEL`,
   `HUM_F_ARM_GithyankiAccessoryA_BCB_KEL` (one of two visuals with that name; the other is present) and
   `DRYAD_F_Body`.
-- **193 of BCB Unique Tav Data's 355 visuals have no route** in this add-on (v1.4.2: 214; v1.4.3 routes 21
-  more) — some of them are bodies and tails rather than garments. They keep their BCB shape in every mode. In
-  SBBF mode the count is 194, because the strap bra of Strap Bra and Capris has no SBBF route.
+- **143 of BCB Unique Tav Data's 355 visuals have no fit** in this add-on (v1.4.2: 214; v1.4.3: 193; v1.4.7 fits 50
+  more, as part of the outfits listed under *New in v1.4.7*). Some of them are bodies and tails rather than garments.
+  They keep their BCB shape in every mode.
 - **With none of BCBPak, BCB Unique Tav Data and Sindae's Imported Outfits installed, the add-on does nothing** — there are no
   Sindae garments for it to refit. It is harmless to leave enabled.
 - **Sindae's Texture Pack (Nexus 9716) is also required.** 37 of the 147 materials the add-on's garments

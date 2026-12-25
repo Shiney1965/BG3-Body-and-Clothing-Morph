@@ -44,6 +44,7 @@ local Targeting = Ext.Require("Targeting.lua")
 local SharedTemplateProbe = Ext.Require("SharedTemplateProbe.lua")
 local McmGlue   = Ext.Require("MCMIntegration.lua")  -- BG3MCM bridge (hard dependency as of v4.7, 2026-07-11)
 local Ledger    = Ext.Require("BaseWriteLedger.lua")  -- v4.24: base-body edit ledger helpers (pure)
+local Foreign   = Ext.Require("ForeignBodyMods.lua")  -- v4.29: ids of Eve Body, its Global version and its siblings (pure)
 -- v4.25 (1.4.4): elf / Shadowheart / elder-body skin clones (pure data). r2 (diff review SF1): guarded, so a
 -- missing or broken SkinClones.lua leaves the rest of this script working with 1.4.3 skin behaviour.
 local okSkin, Skin = pcall(Ext.Require, "SkinClones.lua")
@@ -111,7 +112,8 @@ end
 --                                     OrigEquipRace=<guid|nil>,           -- v4 (recorded at first flip)
 --                                     OrigBodySetVisual=<guid|nil>,       -- v5 (pristine CV body VR)
 --                                     CvGuid=<guid|nil>,                  -- v5 (CV the orig belongs to)
---                                     KavtOrigWarned=<guid|nil> } },      -- 1.4.4 r2: L2 warning shown for this orig
+--                                     KavtOrigWarned=<guid|nil>,          -- 1.4.4 r2: L2 warning shown for this orig
+--                                     ForeignRace=<guid|nil> } },         -- v4.29: another body mod's race seen at a flip
 --   }
 -- The override itself ALSO lives in the savegame (CharacterCreationAppearance);
 -- PersistentVars just records WHICH CCSV is ours so we know what to strip.
@@ -763,28 +765,64 @@ local function BodyLoads(vr)
     return r ~= nil
 end
 
+-- v4.27 (1.4.6): the original used in this Lua state for a character whose RECORDED original is not
+-- loaded (its body mod is turned off or was removed). The record itself stays in the save
+-- (PersistentVars) untouched, so that body is used again once its mod is loaded.
+-- EffOrig[char] = { cv = <CharacterVisual>, orig = <body used meanwhile>, stale = <the recorded
+-- original that is not loaded> }. Never saved; SetBaseBody takes it once per Lua state, the way
+-- 1.4.5 took the record again. An entry is used only while the record still holds `stale` and the
+-- character still has `cv` (so it needs no clearing: a record that loads, or that was cleared by
+-- Revert / !cm_resetorig, simply does not read it).
+local EffOrig = {}
+
+-- The entry of `char`, when it belongs to recorded original `o` and CharacterVisual `cv` (any
+-- CharacterVisual when `cv` cannot be read, as for the record itself); else nil.
+local function EffEntry(char, cv, o)
+    local e = EffOrig[char]
+    if e ~= nil and e.stale == o and (cv == nil or e.cv == cv) then return e end
+    return nil
+end
+
+-- Is recorded original `o` treated as not loaded? Yes for a definite "not loaded" answer, and for
+-- an unknown answer (the check raised) when this Lua state already saw that body as not loaded and
+-- took an original in its place (diff review M1: a missing body is then never written back). An
+-- unknown answer with no such entry keeps the d2 behaviour (the record is used).
+local function RecNotLoaded(char, cv, o)
+    local loads = BodyLoads(o)
+    if loads == false then return true end
+    return loads == nil and EffEntry(char, cv, o) ~= nil
+end
+
 -- v4.26-dev2: the Githyanki notice. A Githyanki hide body also removes her natural body
 -- markings: one warning line per character per Lua state, and one client notice (net
 -- message "cm_notice"; the client shows it once per PC). scope "char" = only the client
 -- controlling that character (a body pick); scope "all" = every client (the setting was
 -- changed, or a save was loaded). `send` is assigned once the net channel exists.
+-- v4.29 (1.4.7): pending / sent are keyed by notice id and character ("<id>|<char>").
 local SkinNotice = { pending = {}, sent = {}, scope = "all", send = nil }
+
+local function QueueNotice(id, char, name)
+    local k = id .. "|" .. char
+    if not SkinNotice.sent[k] and SkinNotice.pending[k] == nil then
+        SkinNotice.pending[k] = { id = id, char = char, scope = SkinNotice.scope, name = name }
+    end
+end
 
 local function SkinNoteGithHide(char)
     local c = tostring(char)
     SkinNoteOnce("gith-hide|" .. c, true,
         ("Hide on SBBF/BCB: %s is a Githyanki; her hide body also removes her natural body markings "
         .. "(the game draws them the same way as tattoos)"):format(c))
-    if not SkinNotice.sent[c] and SkinNotice.pending[c] == nil then SkinNotice.pending[c] = SkinNotice.scope end
+    QueueNotice("gith_hide_markings", c)
 end
 
 local function FlushSkinNotices()
     if SkinNotice.send == nil then return 0 end
     local n = 0
-    for c, scope in pairs(SkinNotice.pending) do
-        SkinNotice.pending[c] = nil
-        SkinNotice.sent[c] = true
-        pcall(SkinNotice.send, c, scope)
+    for k, notice in pairs(SkinNotice.pending) do
+        SkinNotice.pending[k] = nil
+        SkinNotice.sent[k] = true
+        pcall(SkinNotice.send, notice)
         n = n + 1
     end
     return n
@@ -792,7 +830,13 @@ end
 
 -- v4.26-dev: the first player-body replacer body (KAVT's player bodies) that is listed for
 -- CharacterVisual `cv` and is a loaded VisualResource, or nil.
+-- v4.29: Eve Body Global defines two of these bodies itself, so without KAVT a loaded one proves nothing then.
 local function SkinReplacerBodyLoaded(cv)
+    if EquipRace.HasEveBodyGlobal() then
+        local env = "none"
+        pcall(function() env = TattooPolicy.DetectEnvironment(function(uuid) return Ext.Mod.GetMod(uuid) end) end)
+        if env == "none" then return nil end
+    end
     for _, b in ipairs(Ledger.KavtBodiesForCv(cv)) do
         local found = nil
         pcall(function() found = Ext.Resource.Get(b, "Visual") end)
@@ -813,7 +857,9 @@ end
 local function SkinFamily(cv, cur, orig)
     local g = Ledger.Guid(orig)
     if g ~= nil and not Ledger.IsOwnBodyVr(g) then
-        return Skin.FamilyOfBody(g), "original " .. g
+        -- v4.29: Eve Body's elf and Shadowheart bodies count as the game bodies they replace
+        local row = Foreign.BodyRow(g)
+        return Skin.FamilyOfBody(row and row.gameBody or g), "original " .. g
     end
     local live = Skin.FamilyOfClone(cur)
     if live ~= nil then
@@ -834,30 +880,31 @@ local function SkinFamily(cv, cur, orig)
     local env = "none"
     pcall(function() env = TattooPolicy.DetectEnvironment(function(uuid) return Ext.Mod.GetMod(uuid) end) end)
     if env ~= "none" then return nil, "original unknown (KAVT environment " .. tostring(env) .. ")" end
-    for _, b in ipairs(Ledger.KavtBodiesForCv(cv)) do
-        local found = nil
-        pcall(function() found = Ext.Resource.Get(b, "Visual") end)
-        if found ~= nil then
-            return nil, "original unknown (player-body replacer body " .. b .. " is loaded)"
-        end
-    end
+    local rb = SkinReplacerBodyLoaded(cv)
+    if rb ~= nil then return nil, "original unknown (player-body replacer body " .. rb .. " is loaded)" end
     return Skin.FamilyOfBody(body), "game body of cv " .. tostring(cv)
 end
 
 -- The original body SetBaseBody would use for `char` right now, read-only (for
 -- the CCSV fallback and !cm_status): a usable ledger record's orig, else the
 -- recorded original (of this CharacterVisual; any, when the CharacterVisual
--- cannot be read), else the live body when it is not one of this mod's bodies.
+-- cannot be read; v4.27: when it is not loaded, the original used meanwhile,
+-- EffOrig), else the live body when it is not one of this mod's bodies.
 local function PeekOriginal(char, cv, cur)
     local lr = (cv ~= nil) and LEDGER[cv] or nil
-    -- v4.26 (1.4.5): an original that is not loaded is skipped here too (SetBaseBody forgets it).
+    -- v4.26 (1.4.5): an original that is not loaded is skipped here too (SetBaseBody does not use it).
     if lr ~= nil and cur ~= nil and Ledger.Decide(lr, cur, CurrentFp()) == "restore" and BodyLoads(lr.orig) ~= false then
         return lr.orig
     end
     local rec = (EnsurePV().Bodies or {})[char] or {}
     local o = rec.OrigBodySetVisual
-    if o ~= nil and (rec.CvGuid == nil or cv == nil or rec.CvGuid == cv) and not Ledger.IsOwnBodyVr(o)
-        and BodyLoads(o) ~= false then return o end
+    if o ~= nil and (rec.CvGuid == nil or cv == nil or rec.CvGuid == cv) and not Ledger.IsOwnBodyVr(o) then
+        if not RecNotLoaded(char, cv, o) then return o end
+        -- v4.27 (1.4.6): the recorded original is not loaded (it stays in the save): the original
+        -- SetBaseBody uses meanwhile in this Lua state, once it has taken one.
+        local eff = EffEntry(char, cv, o)
+        if eff ~= nil then return eff.orig end
+    end
     if cur ~= nil and not Ledger.IsOwnBodyVr(cur) then return cur end
     return nil
 end
@@ -1279,9 +1326,20 @@ local function SkinSwapCcsv(char, choice, ccsv)
     return clone
 end
 
--- v4.26 (1.4.5, B-SF1 / C-m1): characters whose recorded original was found not loaded in this Lua
--- state (the record is cleared at the first SetBaseBody; a later restore still needs the fallback).
+-- v4.26 (1.4.5, B-SF1 / C-m1): characters whose recorded original (or whose ledger record's original)
+-- was found not loaded in this Lua state and for whom no other original could be taken (this mod's
+-- body was showing): a restore needs the fallback below. v4.27 (1.4.6): the record itself is kept.
 local StaleOrigSeen = {}
+
+-- v4.27 (1.4.6): Revert and !cm_resetorig clear the record also when it names a body that is not
+-- loaded (the user's explicit act). One line, because that body is then only recorded again by a
+-- body pick made while its body mod is loaded.
+local function NoteStaleCleared(who, char, orig)
+    if orig == nil or BodyLoads(orig) ~= false then return end
+    Log(("%s: %s: the recorded original body %s, which is not loaded, is forgotten now; it is recorded "
+        .. "again only by a body pick made while its body mod is loaded"):format(tostring(who), tostring(char),
+        tostring(orig)))
+end
 
 -- v4.26 (1.4.5): the body a restore writes when the recorded original is not loaded and the live
 -- body is one of this mod's (so the game's own body cannot be read from the CharacterVisual): the
@@ -1327,6 +1385,36 @@ local function GameFallbackBody(char, cv, cur)
     return nil, nil
 end
 
+-- v4.29 (1.4.7): is an Eve module (Eve Body, its Gith or its Half-Orc sibling) in the load order?
+local function EveModuleActive()
+    return EquipRace.ModActive(Foreign.EVE_BODY) or EquipRace.ModActive(Foreign.EVE_GITH)
+        or EquipRace.ModActive(Foreign.EVE_HALF_ORC)
+end
+
+-- v4.29: `char` has left CharacterVisual `cv`, which still shows our body: put its original back, or Eve Body would
+-- show our body in its own clothes when it points her at that copy again. While another recorded character is on the
+-- same CharacterVisual the edit stays and its ledger record passes to that character.
+local function UndoLeftCv(char, cv)
+    local old = LEDGER[cv]
+    if old == nil or old.char ~= char then return end
+    for other, r in pairs(EnsurePV().Bodies) do
+        if other ~= char and r.CvGuid == cv then
+            old.char = other; LedgerDirty = true
+            SaveLedger()
+            return
+        end
+    end
+    old = UsableLedgerRec(cv, ReadBaseBody(cv))
+    if old ~= nil and BodyLoads(old.orig) ~= false then
+        pcall(function() GetCVRes(cv).VisualSet.BodySetVisual = old.orig end)   -- ONE-STEP nested write ONLY
+        if ReadBaseBody(cv) == old.orig then
+            LEDGER[cv] = nil; LedgerDirty = true
+            Log(("SetBaseBody: %s left it: %s put back on CharacterVisual %s"):format(tostring(char), tostring(old.orig), cv))
+        end
+    end
+    SaveLedger()
+end
+
 -- Write the base-body VR into the char's CV (one-step) with readback verify.
 -- targetVr == nil restores the recorded original (vanilla choice).
 local function SetBaseBody(char, choice, targetVr)
@@ -1340,9 +1428,11 @@ local function SetBaseBody(char, choice, targetVr)
     -- SF-3 (review 2026-07-24): if the char's CV changed since the original
     -- was recorded (template swap / appearance mod), the stale orig belongs
     -- to ANOTHER CV - drop it and re-record against the current CV.
-    if rec.CvGuid ~= nil and rec.CvGuid ~= cv then
+    local cvChanged = rec.CvGuid ~= nil and rec.CvGuid ~= cv
+    if cvChanged then
         Warn(("SetBaseBody: %s CV changed %s -> %s; re-recording original")
             :format(tostring(char), tostring(rec.CvGuid), cv))
+        if EveModuleActive() then UndoLeftCv(char, rec.CvGuid) end   -- v4.29
         rec.OrigBodySetVisual, rec.CvGuid = nil, nil
     end
     -- v4.24: the ledger record (file-backed) replaces v4.23's process table.
@@ -1356,36 +1446,79 @@ local function SetBaseBody(char, choice, targetVr)
             tostring(Ledger.OWN_BODY_VRS[Ledger.Guid(rec.OrigBodySetVisual)])))
         rec.OrigBodySetVisual, rec.CvGuid = nil, nil
     end
-    -- v4.26 (1.4.5, B-SF1 / C-m1): a recorded original that is NOT loaded (its body mod was removed,
-    -- e.g. KAVT's 53715306 after KAVT was uninstalled) is never written back: forget it (and a ledger
-    -- record naming it), warn once, and take the original again below. Only a definite "not loaded"
-    -- counts; an unknown answer (the check raised) keeps the d2 behaviour.
-    local staleOrig = nil
-    if rec.OrigBodySetVisual ~= nil and BodyLoads(rec.OrigBodySetVisual) == false then
-        staleOrig = rec.OrigBodySetVisual
-        rec.OrigBodySetVisual, rec.CvGuid = nil, nil
+    -- v4.26 (1.4.5, B-SF1 / C-m1): a recorded original that is NOT loaded (its body mod is turned off
+    -- or was removed, e.g. KAVT's 53715306 without KAVT) is never written back, and a ledger record
+    -- naming such a body is dropped. Only a definite "not loaded" counts; an unknown answer (the
+    -- check raised) keeps the d2 behaviour.
+    -- v4.27 (1.4.6): the RECORD is not cleared any more (1.4.5 cleared it, so one load and save
+    -- without the body mod lost that mod's body for the character). It stays in the save and is only
+    -- not used in this Lua state: EffOrig[char] holds the original used meanwhile, taken once per Lua
+    -- state the way the record was taken before (the ledger's original, else the live body; never
+    -- one of this mod's own bodies, never a body that is not loaded). When the recorded original
+    -- loads again it is used as before.
+    local staleOrig, recStale, ledgerStale = nil, nil, nil
+    if rec.OrigBodySetVisual ~= nil and RecNotLoaded(char, cv, rec.OrigBodySetVisual) then
+        staleOrig, recStale = rec.OrigBodySetVisual, rec.OrigBodySetVisual
     end
     if bw ~= nil and BodyLoads(bw.orig) == false then
+        ledgerStale = bw.orig
         staleOrig = staleOrig or bw.orig
         LEDGER[cv] = nil; LedgerDirty = true
         bw = nil
         SaveLedger()
     end
+    local eff = nil
+    if recStale ~= nil then
+        eff = EffEntry(char, cv, recStale)
+        if eff == nil then
+            local cand = (bw and bw.orig) or cur
+            if not Ledger.IsOwnBodyVr(cand) and BodyLoads(cand) ~= false then
+                eff = { cv = cv, orig = cand, stale = recStale }
+                if Ledger.IsForeignKavtBody(cand, cv) then
+                    SkinNoteOnce("eff-orig-kavt|" .. tostring(char) .. "|" .. tostring(cand), false,
+                        ("SetBaseBody: %s cv=%s: the body used as the original meanwhile (%s) is a KAVT player body "
+                        .. "this CharacterVisual does not normally have; another mod (e.g. TFW Runtime's body option) "
+                        .. "may have swapped it in"):format(tostring(char), cv, tostring(cand)))
+                end
+            end
+        end
+        EffOrig[char] = eff
+    end
     if staleOrig ~= nil then
         StaleOrigSeen[char] = true
-        local src = (bw and bw.orig) or cur
-        local how
-        if Ledger.IsOwnBodyVr(src) then
-            how = "and Revert falls back to the body the game gives this character (see the restore line)"
-        elseif bw ~= nil then
-            how = "and the original this game session recorded for this CharacterVisual (" .. tostring(bw.orig) .. ") is used instead"
+        if recStale ~= nil then
+            local how
+            if eff == nil then
+                how = "Revert falls back to the body the game gives this character (see the restore line)"
+            elseif bw ~= nil and eff.orig == bw.orig then
+                how = "the original this game session recorded for this CharacterVisual (" .. tostring(eff.orig) .. ") is used"
+            else
+                how = "the body the game gives this character now (" .. tostring(eff.orig) .. ") is used"
+            end
+            if ledgerStale ~= nil then
+                how = how .. " (this game session's record for this CharacterVisual named " .. tostring(ledgerStale)
+                    .. ", which is not loaded either, and was dropped)"
+            end
+            -- once per character, record and original in use (a later change of what is used is said too)
+            SkinNoteOnce("stale-orig|" .. tostring(char) .. "|" .. tostring(recStale) .. "|" .. tostring(eff and eff.orig or "none"), false,
+                ("SetBaseBody: %s cv=%s: the recorded original body %s is not loaded (its body mod is turned off or "
+                .. "was removed?); it stays in the save and is used again when that body is loaded; meanwhile %s")
+                :format(tostring(char), cv, tostring(recStale), how))
         else
-            how = "and the body the game gives this character now (" .. tostring(cur) .. ") is recorded instead"
+            -- only this game session's ledger record named a body that is not loaded (nothing is kept)
+            local how = "the body shown now (" .. tostring(cur) .. ") is taken as the original"
+            if rec.OrigBodySetVisual ~= nil then
+                how = "the recorded original (" .. tostring(rec.OrigBodySetVisual) .. ") is used"
+            elseif Ledger.IsOwnBodyVr(cur) then
+                how = "Revert falls back to the body the game gives this character (see the restore line)"
+            end
+            SkinNoteOnce("stale-ledger|" .. tostring(char) .. "|" .. tostring(ledgerStale), true,
+                ("SetBaseBody: %s cv=%s: this game session's record for this CharacterVisual named the original "
+                .. "body %s, which is not loaded (its body mod was removed or changed?); that record is dropped and %s")
+                :format(tostring(char), cv, tostring(ledgerStale), how))
         end
-        SkinNoteOnce("stale-orig|" .. tostring(char) .. "|" .. tostring(staleOrig), true,
-            ("SetBaseBody: %s cv=%s: the recorded original body %s is not loaded (its body mod was removed or "
-            .. "changed?); it is forgotten when the game is next saved, %s"):format(tostring(char), cv, tostring(staleOrig), how))
     end
+    if eff ~= nil then StaleOrigSeen[char] = nil end   -- a real original is in use: no fallback needed
     -- Record the pristine original ONCE per save record. Prefer the ledger's
     -- orig (cur may already be a same-process edit from another save); v4.24:
     -- never record one of this mod's own bodies, and warn on a doubtful one.
@@ -1416,7 +1549,12 @@ local function SetBaseBody(char, choice, targetVr)
             StaleOrigSeen[char] = nil   -- v4.26 (1.4.5): a real original again; no fallback needed
         end
     end
-    local orig = (bw and bw.orig) or rec.OrigBodySetVisual
+    -- v4.27 (1.4.6): the ledger's original, else the recorded original when it is usable, else the
+    -- original used meanwhile (EffOrig) for a recorded original that is not loaded.
+    local orig = bw and bw.orig or nil
+    if orig == nil then
+        if recStale == nil then orig = rec.OrigBodySetVisual else orig = eff and eff.orig or nil end
+    end
     if orig == nil and not Ledger.IsOwnBodyVr(cur) then orig = cur end
     local target = targetVr
     -- v4.25 (1.4.4): the ONE skin swap point (elf / Shadowheart / elder-body clones).
@@ -1448,6 +1586,9 @@ local function SetBaseBody(char, choice, targetVr)
     end
     if cur == target then
         NoteLedger(cv, orig, cur, char, bw, false)
+        -- v4.29: Eve Body switched off in play moved her off the CharacterVisual that shows our body: the right body
+        -- is set already, but the model on screen is still the old one.
+        if targetVr == nil and cvChanged and EveModuleActive() then ForceVisualRebuild(char) end
         return true, "already"
     end
     if bw ~= nil and bw.char ~= nil and bw.char ~= char then
@@ -1532,6 +1673,7 @@ end
 -- Re-apply the loaded save's recorded choices (idempotent; resources reset
 -- per process). Also migrates legacy v4.13 records off the CCSV overlay once
 -- the base write holds (the overlay CCSV persists in old saves' CCA).
+-- v4.29: `only` = a character guid: just that character (FollowCv).
 local ReapplyBaseBodies  -- forward decl; body assigned after StripOurOverride exists
 
 -- RevertChar(char): strip our override, record vanilla. No Osiris remove needed.
@@ -1588,7 +1730,10 @@ local function RevertChar(char)
             -- (from the ledger, else from the body shown then). A wrong record
             -- (leaked or swapped body) can no longer be restored forever.
             local r0 = pv.Bodies[char]
-            if baseOk and r0 ~= nil then r0.OrigBodySetVisual, r0.CvGuid = nil, nil end
+            if baseOk and r0 ~= nil then
+                NoteStaleCleared("RevertChar", char, r0.OrigBodySetVisual)   -- v4.27 (1.4.6)
+                r0.OrigBodySetVisual, r0.CvGuid = nil, nil
+            end
         else
             baseOk, baseWhy = false, tostring(r1)
         end
@@ -1615,6 +1760,9 @@ local function RevertChar(char)
         local okP, r = pcall(function() return EquipRace.SetClothed(char, "off", rec) end)  -- clothed half: restore ORIGINAL ER (2026-07-15: "off", not "vanilla" which is now a minted flip)
         clothedOk = (okP and r == true)
     end
+    -- v4.29: a race of a body mod that is gone, on a character whose clothes were not ours ("untouched" above)
+    local okD, errD = pcall(EquipRace.DropDeadForeignRaces, { [char] = rec })
+    if not okD then Warn("RevertChar: DropDeadForeignRaces failed: " .. tostring(errD)) end
     Log(("RevertChar: %s reverted to vanilla body + clothing (base=%s/%s clothed=%s/%s)")
         :format(tostring(char), tostring(baseOk), tostring(baseWhy), tostring(clothedOk), tostring(clothedPath)))
     return true, { baseOk = baseOk, baseWhy = baseWhy, clothedOk = clothedOk, clothedPath = clothedPath }
@@ -1710,7 +1858,11 @@ local HUMAN_F_RACE = "71180b76-5752-4a97-b71f-911a69197f58"
 -- Read an equipped item's template id, parent template id, and its Human-F
 -- source VisualResource ids; return true if ANY is tagged REVEALING_TORSO.
 -- Fully pcall-guarded and read-only; unknown/absent fields -> false (occludes).
-local function ItemIsRevealing(itemGuid)
+-- v4.28 (1.4.7): `choice` = the clothing choice applied to the character; an outfit whose array a per-template rule decides in
+-- that mode, and that does not hide the torso, is revealing too (EquipRace.TemplateKeepsBody, by TEMPLATE id:
+-- its visual ids are Larian's and must not mark Larian's own armor).
+-- `family` = the body family whose arrays the character wears (nil = none).
+local function ItemIsRevealing(itemGuid, choice, family)
     if itemGuid == nil or itemGuid == "" then return false end
     local hit = false
     pcall(function()
@@ -1724,9 +1876,12 @@ local function ItemIsRevealing(itemGuid)
         if t.Equipment ~= nil and t.Equipment.Visuals ~= nil then
             local arr = t.Equipment.Visuals[HUMAN_F_RACE]
             if arr ~= nil then
+                local ids = {}
                 for _, v in ipairs(arr) do
                     if REVEALING_TORSO[tostring(v):lower()] then hit = true; return end
+                    ids[#ids + 1] = tostring(v)
                 end
+                if choice ~= nil and EquipRace.TemplateKeepsBody(choice, tid, ids, family) then hit = true; return end
             end
         end
     end)
@@ -1741,7 +1896,15 @@ local function TorsoOccludesBody(char)
     local it
     pcall(function() it = Osi.GetEquippedItem(char, slot) end)
     if it == nil or it == "" then return true end
-    return not ItemIsRevealing(it)
+    -- v4.28: the item's array follows the CLOTHING choice that is applied (it can differ from the body choice,
+    -- !cm_setclothed). During a pick the clothing half comes last and re-equips the item; that reconciles again.
+    local choice, family = nil, nil
+    pcall(function()
+        local rec = EnsurePV().Bodies[char]
+        family = rec.BodyFamilyId
+        if rec.BodyFamilyId ~= nil then choice = rec.FamilyClothedChoice else choice = rec.ClothedChoice end
+    end)
+    return not ItemIsRevealing(it, choice, family)
 end
 
 -- Idempotent: brings the override in line with desire + torso coverage.
@@ -1774,7 +1937,7 @@ local function Reconcile(char, reason)
 end
 
 -- v4.15: body of the forward-declared re-apply walk (needs StripOurOverride).
-ReapplyBaseBodies = function(reason)
+ReapplyBaseBodies = function(reason, only)
     local pv = EnsurePV()
     local n = 0
     for char, rec in pairs(pv.Bodies or {}) do
@@ -1782,8 +1945,8 @@ ReapplyBaseBodies = function(reason)
         -- v4.19 HOTFIX: vanilla is now a FORCED body too (true-vanilla VR), so
         -- recorded vanilla picks re-apply on load like sbbf/bcb. rec.Reverted
         -- (set by !cm_revert) means mod-off -> keep restore-original, skip.
-        if choice == "sbbf" or choice == "bcb"
-           or (choice == "vanilla" and rec.Reverted ~= true) then
+        if (only == nil or only == char) and (choice == "sbbf" or choice == "bcb"
+           or (choice == "vanilla" and rec.Reverted ~= true)) then
             local entity = GetEntity(char)
             if entity == nil then
                 Log(("ReapplyBaseBodies: %s not instantiated yet (choice=%s) - will retry at the other load event")
@@ -2104,12 +2267,61 @@ local function SetDesiredBodyInner(char, choice)
     return okNude or okClothed
 end
 
+-- ===========================================================================
+-- v4.29 (1.4.7) EVE BODY (Nexus mod "EveBody", its Gith and its Half-Orc sibling). Eve Body has a toggle per character; it changes
+-- her EquipmentRace and points her template at a copy of her CharacterVisual. With this mod in control of the
+-- character it cannot place its race (it only replaces game races), but it still puts the CharacterVisual back to the
+-- game's at level start and when she joins the party, so our body has to follow. (The siblings of 2026-12-19 / 20 do
+-- not move it; Eve Body 8's script is written for all three.) Everything below does nothing without an Eve module.
+-- ===========================================================================
+-- Is this mod in control of the character: a body picked, not reverted, and one of our EquipmentRaces on?
+-- (Same test as ReapplyBaseBodies: a Revert sets Choice to vanilla; an SBBF / BCB pick after it leaves rec.Reverted true.)
+local function IsOurs(char, rec)
+    if rec == nil or not Shared.IsValidBodyChoice(rec.Choice) then return false end
+    if rec.Choice == "vanilla" and rec.Reverted == true then return false end
+    local cur = tostring(EquipRace.ReadEquipRace(char)):lower()
+    if BodyFamilyRegistry.IsMintedEquipmentRace(cur) then return true end
+    for _, g in pairs(EquipRace.MINTED) do if cur == g then return true end end
+    return false
+end
+
+-- Queue the "both are on" notice for a character we control. sawRace = the pick found that mod's race on her.
+local function NoteBothOn(char, sawRace)
+    if not IsOurs(char, EnsurePV().Bodies[char]) then return end
+    local on = sawRace
+    for _, id in ipairs(Foreign.STATUSES) do
+        pcall(function() on = on or Osi.HasActiveStatus(char, id) == 1 end)
+    end
+    if not on then return end
+    local name
+    pcall(function() name = Osi.ResolveTranslatedString(Osi.GetDisplayName(char)) end)
+    if name == "" then name = nil end
+    QueueNotice("evebody_both_on", char, name)
+end
+
+-- Put our body on the CharacterVisual a character has now, when that is no longer the one it was written to.
+-- only = a character guid, or nil for every recorded character.
+local function FollowCv(reason, only)
+    for char, rec in pairs(EnsurePV().Bodies) do
+        if (only == nil or only == char) and rec.CvGuid ~= nil and IsOurs(char, rec) then
+            local cv = GetCharCV(char)
+            if cv ~= nil and cv ~= rec.CvGuid then ReapplyBaseBodies(reason, char) end
+        end
+    end
+end
+
 -- v4.26-dev2: the pick itself is SetDesiredBodyInner. This wrapper marks the client notices
 -- the pick queues (a Githyanki hide body) as meant for the picked character's client, and
 -- sends them when the pick is done.
 local function SetDesiredBody(char, choice)
     SkinNotice.scope = "char"
+    local eve = EveModuleActive()   -- v4.29
+    local sawRace = eve and Foreign.RaceRow(EquipRace.ReadEquipRace(char)) ~= nil
     local ok, result = pcall(SetDesiredBodyInner, char, choice)
+    if eve then
+        local okN, errN = pcall(NoteBothOn, char, sawRace)
+        if not okN then SkinNoteOnce("bothon|" .. tostring(errN), true, "SetDesiredBody: NoteBothOn failed: " .. tostring(errN)) end
+    end
     SkinNotice.scope = "all"
     pcall(FlushSkinNotices)
     if not ok then error(result, 0) end
@@ -2169,8 +2381,18 @@ local function DumpStatus(char)
         local cv = GetCharCV(char)
         Log("  BaseCV    : " .. tostring(cv or "(none)"))
         if cv ~= nil then
+            -- v4.27 (1.4.6): a recorded original that is not loaded is kept in the save; show that and
+            -- the original used meanwhile. (Not for a record of another CharacterVisual: the next body
+            -- change takes that one again.)
+            local origNote = ""
+            if rec.OrigBodySetVisual ~= nil and (rec.CvGuid == nil or rec.CvGuid == cv)
+                and RecNotLoaded(char, cv, rec.OrigBodySetVisual) then
+                local using = PeekOriginal(char, cv, ReadBaseBody(cv))
+                origNote = " (not loaded; kept; using "
+                    .. tostring(using or "none, Revert falls back to the body the game gives this character") .. ")"
+            end
             Log("  BaseBody  : " .. tostring(ReadBaseBody(cv) or "?")
-                .. "  (orig " .. tostring(rec.OrigBodySetVisual or "unrecorded") .. ")")
+                .. "  (orig " .. tostring(rec.OrigBodySetVisual or "unrecorded") .. origNote .. ")")
             -- v4.24: this CV's ledger record (what Restore would put back on a save load).
             local lr = LEDGER[cv]
             Log("  Ledger    : " .. (lr and ("wrote " .. tostring(lr.new) .. " over " .. tostring(lr.orig)
@@ -2412,6 +2634,7 @@ local function Cmd_ResetOrig(_cmd, charArg)
                 .. "instead: save the game, quit to desktop, start the game, load that save, then pick the body again.")
                 :format(tostring(char), tostring(lr.orig)))
         end
+        NoteStaleCleared("ResetOrig", char, rec.OrigBodySetVisual)   -- v4.27 (1.4.6)
         rec.OrigBodySetVisual, rec.CvGuid = nil, nil
         SaveLedger()
     end
@@ -2590,7 +2813,8 @@ local function Cmd_SharedApply(_cmd, charA, choiceA, charB, choiceB)
 end
 
 -- !cm_bcbpak          -> report detected state
--- !cm_bcbpak on|off   -> force the gate and re-run the vanilla pass
+-- !cm_bcbpak on|off   -> force the gate and re-run the passes it can change (v4.28: off also turns off the
+--                        per-outfit rules for BCBPak's own outfits)
 -- !cm_bcbpak auto     -> clear the override and re-probe the load order
 -- NOTE: SERVER console only (no client mirror / net-channel arm yet). The
 -- canonical Session-2 test is still "disable BCBPak in BG3MM and restart" --
@@ -2602,8 +2826,8 @@ local function Cmd_BcbPak(_, arg)
     elseif a == "auto" or a == "nil"              then EquipRace.SetBCBPakPresent(nil)
     end
     local present = EquipRace.HasBCBPak()
-    Log(("BCBPak present = %s  (base vanilla-VR remap %s; sbbf/bcb + external refits always on)")
-        :format(tostring(present), present and "ENABLED" or "DISABLED"))
+    Log(("BCBPak present = %s  (base vanilla-VR remap %s; per-outfit rules for BCBPak's outfits %s; other sbbf/bcb + external refits always on)")
+        :format(tostring(present), present and "ENABLED" or (EquipRace.HasEveBodyGlobal() and "ENABLED for Eve Body Global" or "DISABLED"), EquipRace.OutfitRulesOn() and "ON" or "OFF"))
 end
 
 Ext.RegisterConsoleCommand("cm_bcbpak",       Cmd_BcbPak)
@@ -2779,9 +3003,8 @@ end
 
 -- v4.26-dev2: the client notice sender (see SkinNotice). Broadcast like cm_applied; the
 -- client decides from `scope` and `char` whether it shows the notice.
-SkinNotice.send = function(char, scope)
-    Channel:Broadcast({ cmd = "cm_notice", id = "gith_hide_markings", char = tostring(char),
-                        scope = tostring(scope) })
+SkinNotice.send = function(notice)
+    Channel:Broadcast({ cmd = "cm_notice", id = notice.id, char = notice.char, scope = notice.scope, name = notice.name })
 end
 
 -- Expose for debugging.
@@ -2883,6 +3106,15 @@ Ext.Events.SessionLoaded:Subscribe(function()
     -- externally merged vanilla entries (ClothMorphSCO's, which defend against
     -- BCBScantily) are deliberately exempt. Rationale: EquipRace.lua header.
     LoadStep("SessionLoaded", "EquipRace.HasBCBPak", function() EquipRace.HasBCBPak() end)
+    LoadStep("SessionLoaded", "EquipRace.HasEveBodyGlobal", function() EquipRace.HasEveBodyGlobal() end)   -- v4.29: same copies
+    -- v4.29: Eve Body puts her CharacterVisual back when a character joins the party; follow it on the next tick.
+    LoadStep("SessionLoaded", "FollowCv listener", function()
+        if not EveModuleActive() then return end
+        local E = "CharacterJoinedParty"
+        Ext.Osiris.RegisterListener(E, 1, "after", function(char)
+            Ext.OnNextTick(function() LoadStep(E, "FollowCv", function() FollowCv(E, NormGuid(char)) end) end)
+        end)
+    end)
     -- v1.4 unit 4: built-in human-family underwear refits (SBBF/BCB always; vanilla clones only with BCBPak).
     LoadStep("SessionLoaded", "HumanUnderwearRegister", function()
         if okHU and type(HumanUnderwearRegister) == "table" then
@@ -2918,13 +3150,21 @@ Ext.Events.SessionLoaded:Subscribe(function()
     -- v4.24: report (do not change here) recorded originals that are this mod's
     -- own bodies; SetBaseBody clears and re-takes them at the next body change.
     for char, rec in pairs(PersistentVars.Bodies or {}) do
+        -- v4.29: an original recorded from another body mod's race (before 1.4.7) becomes the game race behind it.
+        for _, field in ipairs({ "OrigEquipRace", "FamilyOrigEquipRace" }) do
+            if Foreign.RaceRow(rec[field]) ~= nil then
+                Log(("SessionLoaded: %s recorded original EquipmentRace %s belongs to another body mod -> %s"):format(
+                    tostring(char), tostring(rec[field]), Foreign.BaseRace(rec[field])))
+                rec[field] = Foreign.BaseRace(rec[field])
+            end
+        end
         if rec.OrigBodySetVisual ~= nil and Ledger.IsOwnBodyVr(rec.OrigBodySetVisual) then
             Warn(("SessionLoaded: %s has this mod's own body %s recorded as its original (leaked from another "
                 .. "save before v4.24); it is replaced at the next body change"):format(tostring(char),
                 tostring(rec.OrigBodySetVisual)))
         elseif rec.OrigBodySetVisual ~= nil and Ledger.IsForeignKavtBody(rec.OrigBodySetVisual, rec.CvGuid)
             and rec.KavtOrigWarned ~= rec.OrigBodySetVisual
-            and BodyLoads(rec.OrigBodySetVisual) ~= false then   -- v4.26: a body that is not loaded is warned about by SetBaseBody
+            and BodyLoads(rec.OrigBodySetVisual) ~= false then   -- v4.26: a body that is not loaded is reported by SetBaseBody (v4.27: kept in the save)
             -- v4.25 (review L2): records made before v4.24 got no warning for this.
             -- r2 (diff review M9): once per recorded value, not at every load. The Lua state is
             -- rebuilt at every save load, so the "already warned" mark lives in the record
@@ -2972,6 +3212,7 @@ pcall(function()
         LoadStep(E, "FlushSkinNotices", function() FlushSkinNotices() end)   -- v4.26-dev2: client notices queued by the load re-apply
         -- v4.10: flush any queued external (add-on) refit entries BEFORE reapply.
         LoadStep(E, "EquipRace.RetryPendingExternalRefits", function() EquipRace.RetryPendingExternalRefits() end)
+        LoadStep(E, "EquipRace.RetryPendingTemplateRefits", function() EquipRace.RetryPendingTemplateRefits(true) end)   -- v4.28
         -- v4.13 F1: verify the ClothMorphRuntime VisualBank is actually present.
         -- If absent, base-map refits would resolve to nothing (invisible gear);
         -- CheckContentPresence flips a safe pass-through flag + forces a re-pass
@@ -2980,8 +3221,17 @@ pcall(function()
         -- v4.13 provenance: warn if a registered add-on's source mod is absent or
         -- has drifted since its refits were generated (log-only; never blocks).
         LoadStep(E, "EquipRace.CheckExternalSources", function() EquipRace.CheckExternalSources() end)
+        LoadStep(E, "EquipRace.DropDeadForeignRaces", function() EquipRace.DropDeadForeignRaces(pv.Bodies) end)   -- v4.29
         LoadStep(E, "EquipRace.ReapplyAll", function() EquipRace.ReapplyAll(pv.Bodies, "LevelGameplayStarted") end)
         LoadStep(E, "BodyFamilyEquipRace.ReapplyAll", function() BodyFamilyEquipRace.ReapplyAll(pv.Bodies, "LevelGameplayStarted") end)
+        -- v4.29: tell the player about characters with both mods on (our races are on only now), and follow the
+        -- CharacterVisual on the next tick: Eve Body's own handler of this event has run then in either load order.
+        LoadStep(E, "Eve Body", function()
+            if not EveModuleActive() then return end
+            Ext.OnNextTick(function() LoadStep(E, "FollowCv", function() FollowCv(E) end) end)
+            for char in pairs(pv.Bodies) do NoteBothOn(char, false) end
+            FlushSkinNotices()
+        end)
         -- v4.23: the MCM "Re-apply on save load" checkbox was removed; it never
         -- had a server-side character target, so it never did anything (final review F5).
     end)
@@ -2994,6 +3244,8 @@ pcall(function()
         LoadStep(E, "ReapplyBaseBodies", function() ReapplyBaseBodies("SavegameLoaded") end)
         -- v4.10: flush queued external (add-on) refit entries here too (S1).
         LoadStep(E, "EquipRace.RetryPendingExternalRefits", function() EquipRace.RetryPendingExternalRefits() end)
+        LoadStep(E, "EquipRace.RetryPendingTemplateRefits", function() EquipRace.RetryPendingTemplateRefits(false) end)   -- v4.28
+        LoadStep(E, "EquipRace.DropDeadForeignRaces", function() EquipRace.DropDeadForeignRaces(pv.Bodies) end)   -- v4.29
         LoadStep(E, "EquipRace.ReapplyAll", function() EquipRace.ReapplyAll(pv.Bodies, "SavegameLoaded") end)
         LoadStep(E, "BodyFamilyEquipRace.ReapplyAll", function() BodyFamilyEquipRace.ReapplyAll(pv.Bodies, "SavegameLoaded") end)
     end)
@@ -3009,6 +3261,12 @@ McmGlue.InstallServer(MCM_DEPS)
 -- module can call Mods.ClothMorphRuntime.RegisterExternalRefits(name, maps).
 RegisterExternalRefits = function(sourceName, maps, info)
     return EquipRace.RegisterExternalRefits(sourceName, maps, info)
+end
+
+-- v4.28 (1.4.7): per-outfit rows, keyed on (template, body mode) instead of the visual id alone, for outfits built
+-- on Larian visual ids their mod redefines in place. Row format and rules: EquipRace.lua.
+RegisterExternalTemplateRefits = function(sourceName, rows, info)
+    return EquipRace.RegisterExternalTemplateRefits(sourceName, rows, info)
 end
 
 -- Test-only body-family provider hooks. The registry accepts only the exact
@@ -3050,7 +3308,7 @@ RegisterExternalRevealing = function(ids)
     return n > 0
 end
 
-Log("BootstrapServer v4.26 loaded (Runtime 1.4.5.0; v4.26: Hide on SBBF/BCB shows the base-game skin with the tattoo layer off on every supported body incl. the elf / Shadowheart / elder-body skins, Tiefling and Githyanki + KAVT's body skin only for a character KAVT gives its body [Match Vanilla and the Vanilla shape] + Revert falls back to a loaded body when the recorded original is missing + Tiefling clothing re-equipped at a load only when needed + failed load steps logged; v4.25: elf / Shadowheart / elder-body skin kept on every body pick + v4.24 review fixes; v4.24: base-body edit ledger file + Revert/!cm_resetorig clear the recorded original; v4.23: revert echo fix; v4.22: MCM Revert button; BASE-BODY mechanism [Outcome C] primary + CCSV fallback + conditional-strip + baked-body exclusion + MCM hotkeys + external-source provenance + content-presence guard + BCBPak presence gate + class-1 vanilla clones [74; Moonshadow fix: 84195a60/54bc906f/238f0743 reverted to passthrough] + Moonshadow SBBF opt-out removed -> Body/Pants remap to SBBF clones + v4.19 HOTFIX: vanilla mode FORCES the true-vanilla body [minted VR 3bc12bd9] instead of restore-original + v4.20: Githyanki true-vanilla body too [a4891ad7] + v1.3: ONE main pak -- Githyanki bodies and all base-game clothing merged in, ClothMorphContent and the Githyanki add-on retired, class-1 SBBF pass [32 VRs / 18 meshes]). Commands: !cm_setbody <vanilla|sbbf|bcb> | !cm_cyclebody |"
+Log("BootstrapServer v4.29 loaded (Runtime 1.4.7.0; v4.29: works beside Eve Body and Eve Body Global; v4.28: outfits of BCBPak / BCB Unique Tav Data that are built on re-cut base-game pieces keep their own meshes in BCB mode + per-outfit refits from add-ons; v4.27: a character's recorded original body stays in the save while its body mod is turned off and is used again when that mod is back; v4.26: Hide on SBBF/BCB shows the base-game skin with the tattoo layer off on every supported body incl. the elf / Shadowheart / elder-body skins, Tiefling and Githyanki + KAVT's body skin only for a character KAVT gives its body [Match Vanilla and the Vanilla shape] + Revert falls back to a loaded body when the recorded original is missing + Tiefling clothing re-equipped at a load only when needed + failed load steps logged; v4.25: elf / Shadowheart / elder-body skin kept on every body pick + v4.24 review fixes; v4.24: base-body edit ledger file + Revert/!cm_resetorig clear the recorded original; v4.23: revert echo fix; v4.22: MCM Revert button; BASE-BODY mechanism [Outcome C] primary + CCSV fallback + conditional-strip + baked-body exclusion + MCM hotkeys + external-source provenance + content-presence guard + BCBPak presence gate + class-1 vanilla clones [74; Moonshadow fix: 84195a60/54bc906f/238f0743 reverted to passthrough] + Moonshadow SBBF opt-out removed -> Body/Pants remap to SBBF clones + v4.19 HOTFIX: vanilla mode FORCES the true-vanilla body [minted VR 3bc12bd9] instead of restore-original + v4.20: Githyanki true-vanilla body too [a4891ad7] + v1.3: ONE main pak -- Githyanki bodies and all base-game clothing merged in, ClothMorphContent and the Githyanki add-on retired, class-1 SBBF pass [32 VRs / 18 meshes]). Commands: !cm_setbody <vanilla|sbbf|bcb> | !cm_cyclebody |"
     .. "!cm_setclothed <vanilla|sbbf> | !cm_seterace <guid> | !cm_erpass [force] | !cm_erstatus | !cm_refresh | "
     .. "!cm_applyccsv <ccsvGuid> | !cm_revert | !cm_resetorig [charGuid|selected] | !cm_status | !cm_checkbody | !cm_findoverride | !cm_tattootest | "
     .. "!cm_tattoodump [character-guid] (server only). Hotkeys: bind in MCM (unbound by default).")

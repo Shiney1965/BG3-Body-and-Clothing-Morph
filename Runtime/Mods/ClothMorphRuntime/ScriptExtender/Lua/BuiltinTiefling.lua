@@ -106,7 +106,7 @@ function M.EnsureRegistered()
     complete = true
     lastRefusal = nil
     Log("native tif_f_bt1 registered by " .. tostring(Data.SourceName)
-        .. " (built-in Tiefling BT1 Vanilla/SBBF/BCB bodies, no BCBPak dependency; Runtime 1.4.5.0)")
+        .. " (built-in Tiefling BT1 Vanilla/SBBF/BCB bodies, no BCBPak dependency; Runtime 1.4.7.0)")
     return true, "registered"
 end
 

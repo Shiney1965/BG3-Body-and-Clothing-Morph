@@ -27,6 +27,7 @@
 
 local M = {}
 local Shared = Ext.Require("Shared.lua")   -- 1.4.5 RC3: one body-shape rule (Shared.ReadCharStats)
+local Foreign = Ext.Require("ForeignBodyMods.lua")   -- v4.29: ids of Eve Body, its Global version and its siblings
 
 local function Log(msg)  Ext.Utils.Print("[ClothMorphRuntime:EquipRace] " .. tostring(msg)) end
 local function Warn(msg) Ext.Utils.PrintWarning("[ClothMorphRuntime:EquipRace] " .. tostring(msg)) end
@@ -1598,6 +1599,36 @@ function M.HasLegacyGithyankiPak()
     return gthLegacy
 end
 
+-- v4.29 (1.4.7): is module `uuid` in the load order? Returns true / false, and whether the load order could be read
+-- (a failed probe = false, false and is not cached, as above).
+local moduleActive = {}
+function M.ModActive(uuid)
+    if moduleActive[uuid] ~= nil then return moduleActive[uuid], true end
+    local found, seen = false, 0
+    local ok = pcall(function()
+        for _, u in ipairs(Ext.Mod.GetLoadOrder() or {}) do
+            seen = seen + 1
+            if tostring(u):lower() == uuid then found = true; break end
+        end
+    end)
+    if not ok or seen == 0 then return false, false end
+    moduleActive[uuid] = found
+    return found, true
+end
+
+-- v4.29: Eve Body Global redefines the base game's clothing in place, like BCBPak, so the Vanilla shape needs the
+-- same copies with it. HasBCBPak (and !cm_bcbpak) stay about BCBPak alone.
+local eveGlobalLogged = false
+function M.HasEveBodyGlobal()
+    local on = M.ModActive(Foreign.EVE_BODY_GLOBAL)
+    if on and not eveGlobalLogged then
+        eveGlobalLogged = true
+        Log("Eve Body Global DETECTED -> base vanilla-VR remap ENABLED; sbbf/bcb and external refits unaffected.")
+    end
+    return on
+end
+function M.NeedsVanillaCopies() return M.HasBCBPak() or M.HasEveBodyGlobal() end
+
 -- Test/console hook (!cm_bcbpak). nil clears the cache so the next call
 -- re-probes. Changing the value re-runs the vanilla pass, because arrays already
 -- injected under the minted key are otherwise stale and InjectTemplate's
@@ -1609,22 +1640,39 @@ local function BumpMappingRevision(reason)
     Log(("Mapping revision -> %d (%s)"):format(mappingRevision, tostring(reason)))
 end
 
+-- v4.28 (1.4.7): "!cm_bcbpak off" also switches off the per-template decisions for BCBPak's visuals (see
+-- PER-TEMPLATE DECISIONS below), so it shows what 1.4.6 did without BCBPak. Those decisions do not ask
+-- HasBCBPak (they read the live SourceFile); only this forced "off" counts for them. The bcb and sbbf
+-- arrays can change too then, so their passes are re-run as well when they have run in this session.
+local bcbpakForcedOff = false
+
 function M.SetBCBPakPresent(v)
     local prev = bcbpakPresent
     local hadPriorEffective = (prev ~= nil)
     local oldEffective = M.HasBCBPak()
-    bcbpakPresent = (v == nil) and nil or (v and true or false)
+    local wasForcedOff = bcbpakForcedOff
+    -- nil (auto) must stay nil so that HasBCBPak reads the load order again; "v == nil and nil or x" gives x.
+    if v == nil then bcbpakPresent = nil else bcbpakPresent = (v and true or false) end
+    bcbpakForcedOff = (v == false)
     probeWarned = false
     Log("HasBCBPak override -> " .. tostring(bcbpakPresent) .. " (was " .. tostring(prev) .. ")")
     local newEffective = M.HasBCBPak()
-    if hadPriorEffective and oldEffective ~= newEffective then
+    local forcedChanged = (wasForcedOff ~= bcbpakForcedOff)
+    if (hadPriorEffective and oldEffective ~= newEffective) or forcedChanged then
         BumpMappingRevision("BCBPak effective state changed")
     end
-    if newEffective ~= (prev == true) then
+    if newEffective ~= (prev == true) or forcedChanged then
         -- force=true bypasses PassDone, same contract as RepassAfterExternalMerge.
         pcall(function() M.RunBlanketPass("vanilla", true) end)
+        local ran = "vanilla"
+        for _, choice in ipairs({ "sbbf", "bcb" }) do
+            if M.IsPassDone(choice) then
+                pcall(function() M.RunBlanketPass(choice, true) end)
+                ran = ran .. " + " .. choice
+            end
+        end
         pcall(function() M.ReapplyAll() end)
-        Log("HasBCBPak change -> vanilla pass re-run.")
+        Log("HasBCBPak change -> " .. ran .. " pass re-run.")
     end
 end
 
@@ -1636,6 +1684,7 @@ function M.GetMappingRevision()
 end
 
 local PassDone = {}      -- [choice] = true once the blanket pass ran this session
+function M.IsPassDone(choice) return PassDone[choice] == true end   -- v4.28
 local Stats    = { injected = 0, refits = 0, skipped = 0, templates = 0 }
 
 local VISUAL_SLOTS = { "Breast", "VanityBody", "Cloak", "Helmet", "Gloves", "Boots", "Underwear" }
@@ -1683,7 +1732,7 @@ end
 -- Build the array to inject for one template: source-copy, swapping any vanilla
 -- VisualResource id that has a refit (REFIT_BY_VR) for its minted refit id.
 -- Per-VR keying => materially correct even when a GR2 is shared by multiple VRs.
--- templateId kept in the signature for logging/back-compat; not used for matching.
+-- templateId: v4.28 per-template rules (BuildMappedArray).
 -- F1 (v4.13): set true only when CheckContentPresence proves the ClothMorphRuntime
 -- VisualBank is absent. Default false => BuildArray behaves EXACTLY as before
 -- (zero change in the normal, content-present case).
@@ -1720,11 +1769,216 @@ M._BASE_CANARIES = (function()
     return out
 end)()
 
-function M.BuildMappedArray(choice, sourceArray)
+-- ---------------------------------------------------------------------------
+-- PER-TEMPLATE DECISIONS (v4.28, 1.4.7)
+--
+-- BCBPak and BCB Unique Tav Data build many of their own outfits from Larian VisualResource ids whose
+-- nodes they redefine in place with their own re-cut meshes. REFIT_BY_VR is keyed on the visual id alone,
+-- so it replaced those pieces with this mod's fits of LARIAN's meshes and the outfit lost its cut. The same
+-- ids must keep their routes on Larian's own items, so these rules are keyed on (template id, body mode):
+--   1. rows: M.TEMPLATE_REFITS, registered by an add-on (RegisterExternalTemplateRefits). Used only when EVERY
+--      piece of the live array has a row and the live SourceFile the row was built for. A body family (Tieflings:
+--      a slightly different body, BodyFamilyEquipRace) uses only rows that name it in `families`; for any other
+--      row it is as if the row did not exist.
+--   2. keep: SourceOutfits.lua. The whole array stays as the item has it (bcb mode), only when the live
+--      SourceFile of the outfit's in-place ids is the source mod's.
+-- No decision = the array is built exactly as before. A SourceFile that cannot be read is no decision either;
+-- the pass is then repeated from the load handlers (a few times at most). Never an empty array.
+-- Opt-outs (InjectTemplate) come first, as before.
+-- ---------------------------------------------------------------------------
+local Outfits = nil
+do
+    local ok, data = pcall(Ext.Require, "SourceOutfits.lua")
+    if ok and type(data) == "table" and type(data.KEEP) == "table" and type(data.PREFIX) == "table" then
+        Outfits = data
+    else
+        Warn("SourceOutfits.lua is missing or unusable; outfits of BCBPak keep the look of 1.4.6 in BCB mode.")
+    end
+end
+
+M.TEMPLATE_REFITS = {}          -- [template id][choice] = list of { source, prefix, map, sources, keepBody }
+M._TemplatePending = {}         -- normalised row sets whose target visuals do not resolve yet
+local templateOwner = {}        -- ["template|choice"] = source name that registered it first
+local unreadable = {}           -- [choice] = true: a pass met a SourceFile that could not be read
+local unreadableTries = 0
+local decisions = { keep = 0, rows = 0, missed = 0, example = nil, unread = 0 }
+local BCBPAK_PREFIX = "generated/public/bcbpak/"
+
+-- The game reports a visual's SourceFile as a full disk path ("C:/<game>/Data/Generated/Public/<mod>/..."); the
+-- banks hold the relative form. Both, with either slash and in any case, become "generated/public/<mod>/...":
+-- everything before the LAST "generated/public/" is cut. nil = the path has no such part (it can match nothing).
+local PATH_MARK = "/generated/public/"
+local function NormPath(p)
+    p = ("/" .. tostring(p or "")):gsub("\\", "/"):gsub("/+", "/"):lower()
+    local at, from = nil, 1
+    while true do
+        local i = p:find(PATH_MARK, from, true)
+        if i == nil then break end
+        at, from = i, i + 1
+    end
+    if at == nil then return nil end
+    return p:sub(at + 1)
+end
+
+-- true / false: the live SourceFile of the visual does / does not start with `prefix`; nil = not readable.
+-- Second result: the path as the game gave it.
+local function SourceMatches(vid, prefix)
+    local raw = nil
+    pcall(function()
+        local res = Ext.Resource.Get(tostring(vid), "Visual")
+        if res ~= nil and res.SourceFile ~= nil then raw = tostring(res.SourceFile) end
+    end)
+    if raw == nil or raw == "" then return nil end
+    local src = NormPath(raw)
+    return src ~= nil and src:sub(1, #prefix) == prefix, raw
+end
+
+local function SourceEnabled(prefix)
+    return not (bcbpakForcedOff and prefix:sub(1, #BCBPAK_PREFIX) == BCBPAK_PREFIX)
+end
+
+function M.OutfitRulesOn() return not bcbpakForcedOff end   -- !cm_bcbpak report
+
+-- May this row set be used for that body family? No family (the ordinary human-family path) = yes.
+local function FamilyAllowed(set, family)
+    if family == nil then return true end
+    return set.families == true or (type(set.families) == "table" and set.families[lc(family)] == true)
+end
+
+-- family = nil on the ordinary path, else the body family id the array is built for.
+-- -> array, isRefit, keepBody, "rows" | "keep"; nil = no decision for this template in this mode.
+local function DecideTemplate(choice, sourceArray, templateId, family)
+    local tid = lc(templateId)
+    if tid == "" or #sourceArray == 0 then return nil end
+    local missed = nil          -- a listed piece whose file is readable but is not the expected one
+    local unread = false        -- a listed piece whose file path could not be read
+    local sets = M.TEMPLATE_REFITS[tid] and M.TEMPLATE_REFITS[tid][choice]
+    if sets ~= nil and not M._ContentAbsent then
+        for _, set in ipairs(sets) do
+            local out, isRefit = {}, false
+            if SourceEnabled(set.prefix) and FamilyAllowed(set, family) then
+                for i, vid in ipairs(sourceArray) do
+                    local key = lc(vid)
+                    local target = set.map[key]
+                    local live, path = nil, nil
+                    if target ~= nil then
+                        local want = set.sources[key] or set.prefix
+                        live, path = SourceMatches(vid, want)
+                        if live == nil then unread = true
+                        elseif live == false then missed = missed or { tid, key, path, want } end
+                    end
+                    if live ~= true then out = nil; break end
+                    out[i] = target
+                    if lc(target) ~= key then isRefit = true end
+                end
+            else
+                out = nil
+            end
+            if out ~= nil then return out, isRefit, set.keepBody, "rows" end
+        end
+    end
+    local keep = Outfits ~= nil and Outfits.KEEP[choice] and Outfits.KEEP[choice][tid] or nil
+    local prefix = keep ~= nil and Outfits.PREFIX[keep.source] or nil
+    if prefix ~= nil and SourceEnabled(prefix) then
+        local found, out = false, {}
+        for i, vid in ipairs(sourceArray) do
+            if keep.ids[lc(vid)] then
+                local live, path = SourceMatches(vid, prefix)
+                if live == nil then unread = true
+                elseif live == false then missed = missed or { tid, lc(vid), path, prefix } end
+                if live ~= true then found = false; break end
+                found = true
+            end
+            out[i] = vid
+        end
+        if found then return out, false, keep.keepBody == true, "keep" end
+    end
+    if unread then
+        unreadable[choice] = true
+        decisions.unread = decisions.unread + 1
+    elseif missed ~= nil then
+        decisions.missed = decisions.missed + 1
+        decisions.example = decisions.example or missed
+    end
+    return nil
+end
+
+-- Does the chosen body stay on under this item in this mode? Only when a rule above decides the item's array
+-- and says so (BootstrapServer asks this on the CCSV fallback path). Anything else = false = as before.
+-- family: the character's body family id, nil for the ordinary path (as in BuildMappedArray).
+function M.TemplateKeepsBody(choice, templateId, sourceArray, family)
+    local tid = lc(templateId)
+    if type(sourceArray) ~= "table" or M.OPTOUT[tid] or M.BAKED_EXCLUDE[tid] then return false end
+    local ok, arr, _, keepBody = pcall(DecideTemplate, choice, sourceArray, templateId, family)
+    return ok and arr ~= nil and keepBody == true
+end
+
+-- Counts since the last call, as lines for the pass that asks; none when no listed outfit was met.
+function M.TakeDecisionLines(label)
+    local d, out = decisions, {}
+    decisions = { keep = 0, rows = 0, missed = 0, example = nil, unread = 0 }
+    if d.keep > 0 or d.rows > 0 then
+        out[1] = ("%s: %d outfit(s) keep the source mod's own meshes, %d outfit(s) use per-outfit refits.")
+            :format(tostring(label), d.keep, d.rows)
+    end
+    if d.missed > 0 then
+        out[#out + 1] = ("%s: %d listed outfit(s) left as before: a piece's file is not the source mod's. Example: outfit %s, "
+            .. "piece %s, file <%s>, expected <%s...>."):format(tostring(label), d.missed, table.unpack(d.example, 1, 4))
+    end
+    if d.unread > 0 then
+        out[#out + 1] = ("%s: %d listed outfit(s) left as before: the file of a piece could not be read (tried again at the "
+            .. "next load step, 3 times at most)."):format(tostring(label), d.unread)
+    end
+    return out
+end
+
+function M.SameArray(a, b)
+    local same = false
+    pcall(function()
+        local n = 0
+        for i, v in ipairs(a) do
+            n = i
+            if lc(v) ~= lc(b[i]) then return end
+        end
+        same = (n == #b)
+    end)
+    return same
+end
+
+-- Arrays stay on the templates when a save is loaded without closing the game, while this Lua state (and a
+-- "!cm_bcbpak off" in it) starts new. When the first pass finds an outfit that has a rule FOR ITS MODE with an array
+-- it would not build now, the whole pass is rebuilt. Only that mode's rules count: the main pak can start before an
+-- add-on has registered anything, and the arrays of a mode without a rule then rightly hold the add-on's routes of
+-- the load before (its registration rebuilds those modes itself). Users without those outfits: never true.
+function M.IsListedOutfit(template, choice, family)
+    local tid = ""
+    pcall(function() tid = lc(template.Id) end)
+    local keep = Outfits ~= nil and Outfits.KEEP[choice] or nil
+    if keep ~= nil and keep[tid] ~= nil then return true end
+    for _, set in ipairs(M.TEMPLATE_REFITS[tid] and M.TEMPLATE_REFITS[tid][choice] or {}) do
+        if FamilyAllowed(set, family) then return true end
+    end
+    return false
+end
+
+-- templateId (v4.28, optional): lets a per-template rule decide the array; without it, and for a template no
+-- rule decides, the result is the per-visual mapping as before. Third result: the set of decided indices
+-- (nil = none); a body-family provider's map must not replace those.
+-- family (v4.28, optional): the body family the array is built for; rows that do not name it are ignored.
+function M.BuildMappedArray(choice, sourceArray, templateId, family)
     local map = M.REFIT_BY_VR[choice]
     if type(sourceArray) ~= "table" then return {}, false end
+    if templateId ~= nil then
+        local ok, arr, changed, _, how = pcall(DecideTemplate, choice, sourceArray, templateId, family)
+        if ok and arr ~= nil then
+            local decided = {}
+            for i = 1, #arr do arr[i] = tostring(arr[i]); decided[i] = true end
+            decisions[how] = decisions[how] + 1
+            return arr, changed, decided
+        end
+    end
     local out, isRefit = {}, false
-    local gateBaseVanilla = (choice == "vanilla") and (not M.HasBCBPak())
+    local gateBaseVanilla = (choice == "vanilla") and (not M.NeedsVanillaCopies())
     for _, vid in ipairs(sourceArray) do
         local key = lc(vid)
         local refit = map and map[key] or nil
@@ -1740,7 +1994,7 @@ function M.BuildMappedArray(choice, sourceArray)
 end
 
 local function BuildArray(choice, templateId, srcArr)
-    return M.BuildMappedArray(choice, srcArr)
+    return M.BuildMappedArray(choice, srcArr, templateId)
 end
 
 -- F1 (v4.13): confirm ClothMorphRuntime's VisualBank is actually loaded. The
@@ -1846,7 +2100,8 @@ M.DEFAULT_OPTOUT_BY_BODY = {
 -- render vanilla-shaped instead of INVISIBLE on a flipped character.
 -- overwrite (optional): rewrite the minted key even if present (used by
 -- SetOptout so a toggle takes effect without a fresh session).
-local function InjectTemplate(choice, t, srcRace, overwrite)
+-- checkStale (v4.28, the blanket pass only): a listed outfit whose array is not the one built now -> "stale".
+local function InjectTemplate(choice, t, srcRace, overwrite, checkStale)
     local minted = M.MINTED[choice]
     if minted == nil or t == nil then return "skipped" end
     local eq
@@ -1854,9 +2109,10 @@ local function InjectTemplate(choice, t, srcRace, overwrite)
     if eq == nil or eq.Visuals == nil then return "skipped" end
     local existing
     pcall(function() existing = eq.Visuals[minted] end)
-    if existing ~= nil and not overwrite then return "present" end
+    local keepExisting = existing ~= nil and not overwrite
+    if keepExisting and not (checkStale and M.IsListedOutfit(t, choice)) then return "present" end
     local src = EffectiveVisuals(eq, srcRace or M.SOURCE_RACE)
-    if src == nil then return "skipped" end
+    if src == nil then return keepExisting and "present" or "skipped" end
     local id = ""
     pcall(function() id = tostring(t.Id) end)
     local arr, isRefit
@@ -1866,6 +2122,7 @@ local function InjectTemplate(choice, t, srcRace, overwrite)
     else
         arr, isRefit = BuildArray(choice, id, src)
     end
+    if keepExisting then return M.SameArray(existing, arr) and "present" or "stale" end
     local okW = pcall(function() eq.Visuals[minted] = arr end)
     if not okW then
         Warn("InjectTemplate: write failed on " .. tostring(id))
@@ -1895,6 +2152,8 @@ function M.RunBlanketPass(choice, force)
         return false
     end
     Stats = { injected = 0, refits = 0, skipped = 0, present = 0, templates = 0 }
+    M.TakeDecisionLines("")   -- v4.28: count this pass only
+    local stale = false
     for _, t in pairs(all) do
         local isItem = false
         pcall(function() isItem = (t.TemplateType == "item") end)
@@ -1903,17 +2162,23 @@ function M.RunBlanketPass(choice, force)
             -- v4.10: force also OVERWRITES already-injected arrays (needed so a
             -- forced re-pass picks up externally registered refit entries; the
             -- old force only bypassed PassDone and then hit the present-gate).
-            local r = InjectTemplate(choice, t, nil, force)
+            local r = InjectTemplate(choice, t, nil, force, not force)
+            if r == "stale" then stale = true; break end
             if     r == "injected" then Stats.injected = Stats.injected + 1
             elseif r == "refit"    then Stats.refits   = Stats.refits + 1
             elseif r == "present"  then Stats.present  = Stats.present + 1
             else                        Stats.skipped  = Stats.skipped + 1 end
         end
     end
+    if stale then
+        Log(("BlanketPass(%s): arrays from before this load differ from the present rules; rebuilding all."):format(choice))
+        return M.RunBlanketPass(choice, true)
+    end
     PassDone[choice] = true
     local ms = Ext.Utils.MonotonicTime() - t0
     Log(("BlanketPass(%s): %d item templates; injected=%d refit=%d present=%d skipped(no HF visuals)=%d in %d ms.")
         :format(choice, Stats.templates, Stats.injected, Stats.refits, Stats.present, Stats.skipped, ms))
+    for _, line in ipairs(M.TakeDecisionLines("BlanketPass(" .. choice .. ")")) do Log(line) end   -- v4.28
     return true
 end
 
@@ -2039,6 +2304,55 @@ function M.RefreshEquipment(char)
     if not okT then reequip() end
 end
 
+-- v4.29 (1.4.7): called by both clothed paths before a flip. When the live EquipmentRace `cur` belongs to another body
+-- mod (ForeignBodyMods.RACE) it is remembered in rec.ForeignRace, every time; the caller records the game race behind
+-- it (the returned value) as the original.
+function M.NoteForeignRace(cur, rec)
+    if Foreign.RaceRow(cur) ~= nil then rec.ForeignRace = lc(cur) end
+    return Foreign.BaseRace(cur)
+end
+
+-- v4.29: what a restore of the clothed half has to write, for both paths. The body half is restored first, so the
+-- clothes follow the body that is showing:
+--   live race of another body mod that is active -> nil: those clothes are not ours, write nothing;
+--   that mod's body on her CharacterVisual       -> the race of that mod seen at a pick (rec.ForeignRace);
+--   else                                         -> `orig`, the recorded original (a game race).
+function M.RestoreTarget(char, cur, rec, orig)
+    local live = Foreign.RaceRow(cur)
+    if live ~= nil and M.ModActive(live.module) then return nil end
+    local seen = Foreign.RaceRow(rec.ForeignRace)
+    if seen ~= nil and M.ModActive(seen.module) then
+        local body
+        pcall(function()
+            local cv = tostring(GetTemplate(char).CharacterVisualResourceID)
+            body = Foreign.BodyRow(Ext.Resource.Get(cv, "CharacterVisual").VisualSet.BodySetVisual)
+        end)
+        if body ~= nil and body.module == seen.module then return rec.ForeignRace end
+    end
+    return orig
+end
+
+-- v4.29: at load, before ReapplyAll, and after a Revert: a recorded character whose clothes this mod does not flip
+-- (reverted, or the pick was refused) and whose live race belongs to a body mod that is NOT in the load order gets the
+-- game race back (her clothes would be invisible).
+function M.DropDeadForeignRaces(bodies)
+    for char, rec in pairs(bodies or {}) do
+        if rec.FamilyClothedChoice == nil and (rec.ClothedChoice == nil or rec.ClothedChoice == "off") then
+            local t = GetTemplate(char)
+            local cur = t ~= nil and M.ReadEquipRace(char) or nil
+            local row = Foreign.RaceRow(cur)
+            if row ~= nil then
+                local on, known = M.ModActive(row.module)
+                if known and not on and pcall(function() t.EquipmentRace = row.base end) then
+                    Log(("%s: EquipmentRace %s belongs to a body mod that is not in the load order -> %s.")
+                        :format(tostring(char), tostring(cur), row.base))
+                    M.RefreshEquipment(char)
+                end
+            end
+        end
+    end
+end
+
 -- M.SetClothed(char, choice, pvRec): flip ("sbbf") or restore ("vanilla").
 -- pvRec is the PersistentVars.Bodies[char] record (owned by BootstrapServer);
 -- we store ClothedChoice + OrigEquipRace on it.
@@ -2073,11 +2387,18 @@ function M.SetClothed(char, choice, pvRec)
             pvRec.OrigEquipRace = orig  -- persist the recovered value
             Log("SetClothed(off): recovered original from KNOWN_ORIG -> " .. tostring(orig))
         end
-        local okW = pcall(function() t.EquipmentRace = orig end)
+        local target = M.RestoreTarget(char, cur, pvRec, orig)   -- v4.29
+        if target == nil then
+            pvRec.ClothedChoice = "off"
+            pvRec.NeedsRecovery = nil
+            Log(("SetClothed: %s wears EquipmentRace %s of another body mod; left as it is."):format(tostring(char), tostring(cur)))
+            return true
+        end
+        local okW = pcall(function() t.EquipmentRace = target end)
         if not okW then Warn("SetClothed(off): restore write failed."); return false end
         pvRec.ClothedChoice = "off"
         pvRec.NeedsRecovery = nil
-        Log(("SetClothed: %s restored EquipmentRace %s -> %s."):format(tostring(char), tostring(cur), tostring(orig)))
+        Log(("SetClothed: %s restored EquipmentRace %s -> %s."):format(tostring(char), tostring(cur), tostring(target)))
         M.RefreshEquipment(char)
         return true
     end
@@ -2088,11 +2409,12 @@ function M.SetClothed(char, choice, pvRec)
         return false
     end
     -- Record the original once (never overwrite with our own minted GUID).
+    local game = M.NoteForeignRace(cur, pvRec)   -- v4.29: another body mod's race -> the game race behind it
     local isMintedCur = false
     for _, g in pairs(M.MINTED) do if lc(cur) == lc(g) then isMintedCur = true break end end
     if pvRec.OrigEquipRace == nil then
         if not isMintedCur then
-            pvRec.OrigEquipRace = cur  -- normal path: stash the true original
+            pvRec.OrigEquipRace = game  -- normal path: stash the true original
         else
             -- Corrupted state: cur is ALREADY our minted GUID and we never
             -- stashed the original (the write persisted from a prior session).
@@ -2202,6 +2524,10 @@ function M.ForceSetEquipRace(char, guid, pvRec)
     local t = GetTemplate(char)
     if t == nil then Warn("ForceSetEquipRace: no ServerCharacter.Template for " .. tostring(char)); return false end
     local cur = M.ReadEquipRace(char)
+    if Foreign.RaceRow(guid) ~= nil then   -- v4.29: never record another body mod's race
+        Log(("ForceSetEquipRace: %s belongs to another body mod; its game race %s is used."):format(tostring(guid), Foreign.BaseRace(guid)))
+        guid = Foreign.BaseRace(guid)
+    end
     local okW = pcall(function() t.EquipmentRace = guid end)
     if not okW then Warn("ForceSetEquipRace: write failed."); return false end
     if pvRec ~= nil then
@@ -2357,6 +2683,169 @@ function M.RetryPendingExternalRefits()
     M._ExternalPending = {}
     if added > 0 then
         BumpMappingRevision("pending external refits resolved")
+        RepassAfterExternalMerge(touched)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- PER-TEMPLATE REFIT REGISTRATION (v4.28, 1.4.7). An add-on calls, once, with all its rows:
+--   Mods.ClothMorphRuntime.RegisterExternalTemplateRefits("Name", rows, info)
+-- rows = list of {
+--   template     = root template id of the item,
+--   choice       = "vanilla" | "sbbf" | "bcb",
+--   sourcePrefix = start of the SourceFile the row was built for, e.g. "Generated/Public/BCBPak/" (this and
+--                  `sources` must contain "Generated/Public/"; what stands before it is ignored, see NormPath),
+--   map          = { [source visual id] = target visual id, ... }  every piece of the item (see DecideTemplate),
+--   sources      = { [source visual id] = SourceFile, ... }        optional, narrower than sourcePrefix,
+--   families     = nil | true | { [family id] = true }             optional: body families that may use the row
+--                  ("tif_f_bt1" = Tieflings; true = all). Absent = none: give it only where the fit was measured.
+--   keepBody     = true | nil }                                    optional: the item does not hide the torso
+-- One row is merged whole or not at all: when a target does not resolve, the row waits and is tried again from
+-- SavegameLoaded and LevelGameplayStarted, then dropped with a warning (the item keeps today's look).
+-- Two sources for the same (template, choice): the first is kept, the second is refused and logged. One source may
+-- register the same (template, choice) for different sourcePrefix values (the same outfit in two source mods).
+-- Ids are raw lowercase strings, not parsed as UUIDs.
+-- ---------------------------------------------------------------------------
+local function NormaliseRow(sourceName, row)
+    if type(row) ~= "table" or type(row.map) ~= "table" then return nil end
+    if type(row.template) ~= "string" or row.template == "" or M.MINTED[row.choice] == nil then return nil end
+    local prefix = type(row.sourcePrefix) == "string" and NormPath(row.sourcePrefix) or nil
+    if prefix == nil then return nil end
+    local set = { source = sourceName, template = lc(row.template), choice = row.choice, prefix = prefix,
+        map = {}, sources = {}, keepBody = row.keepBody == true, families = false }
+    if row.families == true then
+        set.families = true
+    elseif type(row.families) == "table" then
+        set.families = {}
+        for k, v in pairs(row.families) do
+            if type(k) == "string" and v == true then set.families[lc(k)] = true
+            elseif type(k) == "number" and type(v) == "string" then set.families[lc(v)] = true end
+        end
+    elseif row.families ~= nil and row.families ~= false then
+        return nil
+    end
+    local n = 0
+    for vid, target in pairs(row.map) do
+        if lc(vid) == "" or lc(target) == "" then return nil end
+        set.map[lc(vid)] = tostring(target)
+        n = n + 1
+    end
+    if n == 0 then return nil end
+    if type(row.sources) == "table" then
+        for vid, path in pairs(row.sources) do
+            local want = NormPath(path)
+            if want == nil then return nil end
+            set.sources[lc(vid)] = want
+        end
+    end
+    return set
+end
+
+local function SameMap(a, b)
+    for k, v in pairs(a) do if b[k] == nil or lc(b[k]) ~= lc(v) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+local function SameFamilies(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then
+        -- an empty table means none, like false
+        if type(a) == "table" and next(a) == nil then a = false end
+        if type(b) == "table" and next(b) == nil then b = false end
+        return a == b
+    end
+    for k in pairs(a) do if not b[k] then return false end end
+    for k in pairs(b) do if not a[k] then return false end end
+    return true
+end
+
+-- "added" | "unchanged" | "refused" | "unresolved"
+local function TryMergeTemplate(set)
+    local key = set.template .. "|" .. set.choice
+    local owner = templateOwner[key]
+    if owner ~= nil and owner ~= set.source then
+        Log(("Per-outfit refits for %s/%s from %s refused: already registered by %s (kept).")
+            :format(set.template, set.choice, set.source, owner))
+        return "refused"
+    end
+    local sets = M.TEMPLATE_REFITS[set.template] and M.TEMPLATE_REFITS[set.template][set.choice] or {}
+    for _, other in ipairs(sets) do
+        if other.prefix == set.prefix then
+            if SameMap(other.map, set.map) and SameFamilies(other.families, set.families) then return "unchanged" end
+            Log(("Per-outfit refits for %s/%s from %s refused: a different row for the same source files is already "
+                .. "registered (kept)."):format(set.template, set.choice, set.source))
+            return "refused"
+        end
+    end
+    templateOwner[key] = set.source       -- also while it waits: the first source stays the first
+    for _, target in pairs(set.map) do
+        local resolved = false
+        pcall(function() resolved = Ext.Resource.Get(target, "Visual") ~= nil end)
+        if not resolved then return "unresolved" end
+    end
+    M.TEMPLATE_REFITS[set.template] = M.TEMPLATE_REFITS[set.template] or {}
+    sets[#sets + 1] = set
+    M.TEMPLATE_REFITS[set.template][set.choice] = sets
+    return "added"
+end
+
+function M.RegisterExternalTemplateRefits(sourceName, rows, info)
+    sourceName = tostring(sourceName or "")
+    if sourceName == "" or type(rows) ~= "table" then
+        Warn(("RegisterExternalTemplateRefits(%s): source name or rows missing"):format(sourceName))
+        return false
+    end
+    if type(info) == "table" then M.ExternalSources[sourceName] = info end
+    local n = { added = 0, unchanged = 0, unresolved = 0, refused = 0, bad = 0 }
+    local touched = {}
+    for _, row in ipairs(rows) do
+        local set = NormaliseRow(sourceName, row)
+        local r = set ~= nil and TryMergeTemplate(set) or "bad"
+        n[r] = n[r] + 1
+        if r == "added" then touched[set.choice] = true
+        elseif r == "unresolved" then M._TemplatePending[#M._TemplatePending + 1] = set end
+    end
+    Log(("RegisterExternalTemplateRefits(%s): added=%d unchanged=%d pending=%d refused=%d bad=%d")
+        :format(sourceName, n.added, n.unchanged, n.unresolved, n.refused, n.bad))
+    if n.added > 0 then
+        BumpMappingRevision(("per-outfit refits merged from %s"):format(sourceName))
+        RepassAfterExternalMerge(touched)
+    end
+    return n.added > 0 or n.unresolved > 0 or n.unchanged > 0
+end
+
+-- From both load handlers, before ReapplyAll. final = true (LevelGameplayStarted): rows that still do not
+-- resolve are dropped. Also repeats a pass that met a SourceFile it could not read (at most 3 rounds a session).
+function M.RetryPendingTemplateRefits(final)
+    local queue, touched = M._TemplatePending, {}
+    M._TemplatePending = {}
+    local added, waiting, dropped = 0, 0, 0
+    for _, set in ipairs(queue) do
+        local r = TryMergeTemplate(set)
+        if r == "added" then
+            added = added + 1; touched[set.choice] = true
+        elseif r == "unresolved" and not final then
+            waiting = waiting + 1
+            M._TemplatePending[#M._TemplatePending + 1] = set
+        elseif r ~= "unchanged" then
+            dropped = dropped + 1
+            local sets = M.TEMPLATE_REFITS[set.template] and M.TEMPLATE_REFITS[set.template][set.choice]
+            if r == "unresolved" and (sets == nil or #sets == 0) then templateOwner[set.template .. "|" .. set.choice] = nil end
+            Warn(("Per-outfit refits DROPPED (%s): %s/%s (%s) - the outfit keeps its present look")
+                :format(set.source, set.template, set.choice, r))
+        end
+    end
+    if #queue > 0 then
+        Log(("RetryPendingTemplateRefits: added=%d waiting=%d dropped=%d"):format(added, waiting, dropped))
+    end
+    local again = next(unreadable) ~= nil and unreadableTries < 3
+    if again then
+        unreadableTries = unreadableTries + 1
+        for choice in pairs(unreadable) do touched[choice] = true end
+        unreadable = {}
+    end
+    if added > 0 or again then
+        BumpMappingRevision(added > 0 and "pending per-outfit refits resolved" or "SourceFile check repeated")
         RepassAfterExternalMerge(touched)
     end
 end

@@ -8,7 +8,8 @@
 --
 -- Vanilla rows exist only to beat BCBPak's in-place redefinition of the vanilla
 -- VisualResources, so they are registered ONLY when BCBPak is present -- the same
--- rule class-1 follows through the BASE_VANILLA gate in EquipRace.lua.
+-- rule class-1 follows through the BASE_VANILLA gate in EquipRace.lua. (v4.29: or
+-- Eve Body Global, which redefines them too: EquipRace.NeedsVanillaCopies.)
 --
 -- BG3SE requires Ext.Require during module startup (the one-argument form reads the
 -- global ModuleUUID, cleared once a bootstrap returns), so the data module is
@@ -46,9 +47,9 @@ function M.Register(equipRace)
         return "no-api", nil
     end
     local maps = { sbbf = Data.Refits.sbbf, bcb = Data.Refits.bcb }
-    local hasBcbPak = false
-    pcall(function() hasBcbPak = equipRace.HasBCBPak() == true end)
-    if hasBcbPak then maps.vanilla = Data.Refits.vanilla end
+    local needsVanilla = false
+    pcall(function() needsVanilla = equipRace.NeedsVanillaCopies() == true end)
+    if needsVanilla then maps.vanilla = Data.Refits.vanilla end
     local info = {
         credit = Data.Info and Data.Info.credit or nil,
         unit = Data.Info and Data.Info.unit or nil,

@@ -8,6 +8,7 @@ local function Warn(m) Ext.Utils.PrintWarning("[ClothMorphBCB] " .. tostring(m))
 local Maps = Ext.Require("RefitMaps.lua")
 local okMI, MapsImported = pcall(Ext.Require, "RefitMapsImported.lua")
 local okMU, MapsUniqueTav = pcall(Ext.Require, "RefitMapsUniqueTav.lua")
+local okMO, Outfits = pcall(Ext.Require, "RefitTemplates.lua")
 local function CountMap(t) local n=0 for _ in pairs(t or {}) do n=n+1 end return n end
 Ext.Events.SessionLoaded:Subscribe(function()
     local runtime = Mods and Mods.ClothMorphRuntime
@@ -323,6 +324,50 @@ Ext.Events.SessionLoaded:Subscribe(function()
             Warn("BCBUniqueTav1: source-mod " .. tostring(utWhy) .. "; failing closed, nothing registered")
         else
             Log("BCBUniqueTav1: BCB Unique Tav Data " .. tostring(utWhy) .. "; registered nothing")
+        end
+    end
+    -- Per-outfit rows (1.4.7) for outfits of BCBPak and BCB Unique Tav Data built on re-cut base-game pieces. Keyed on the
+    -- outfit, because the visual ids are shared with other items. All rows go in one call; the rows of a source mod that is
+    -- not in the load order are left out, and an unusable load order registers nothing. The runtime itself checks the live
+    -- SourceFile of every piece before it uses a row.
+    if not okMO or type(Outfits) ~= "table" or type(Outfits.ROWS) ~= "table" or type(Outfits.SOURCES) ~= "table" then
+        Warn("BCBOutfits1: RefitTemplates.lua failed to load; nothing registered: " .. tostring(Outfits))
+    elseif runtime.RegisterExternalTemplateRefits == nil then
+        Log("BCBOutfits1: this Body and Clothing Morph is older than 1.4.7 and has no per-outfit refits; registered nothing")
+    else
+        local loaded, seen = {}, 0
+        pcall(function()
+            for _, u in ipairs(Ext.Mod.GetLoadOrder() or {}) do seen = seen + 1; loaded[tostring(u):lower()] = true end
+        end)
+        local rows, names = {}, {}
+        for _, id in ipairs({ "bcbpak", "uniquetav" }) do
+            local src = Outfits.SOURCES[id]
+            if src ~= nil and loaded[src.uuid] then
+                names[#names + 1] = src.name
+                for _, r in ipairs(Outfits.ROWS) do
+                    if r.source == id then
+                        rows[#rows + 1] = { template = r.template, choice = r.choice, sourcePrefix = src.prefix,
+                            map = r.map, sources = r.sources, keepBody = r.keepBody, families = r.families }
+                    end
+                end
+            end
+        end
+        if seen == 0 then
+            Warn("BCBOutfits1: load order not readable; failing closed, nothing registered")
+        elseif #rows == 0 then
+            Log("BCBOutfits1: neither BCBPak nor BCB Unique Tav Data is loaded; registered nothing")
+        else
+            local okO, retO = pcall(function()
+                return runtime.RegisterExternalTemplateRefits("BCBOutfits1", rows, {
+                    credit = "Outfits by Sindae (BCBPak, BCB Unique Tav Data), used with credit; vanilla/SBBF fits by this project.",
+                })
+            end)
+            if okO then
+                Log(("BCBOutfits1: %s present; %d per-outfit row(s) handed over (returned=%s)"):format(
+                    table.concat(names, " + "), #rows, tostring(retO)))
+            else
+                Warn("BCBOutfits1 registration failed: " .. tostring(retO))
+            end
         end
     end
 end)

@@ -1,6 +1,6 @@
 # Body and Clothing Morph — Garment Coverage Lists (v1.3)
 
-> **Carried forward unchanged into v1.4.1, v1.4.2, v1.4.3, v1.4.4 and v1.4.5.** The *base-game* garment lists in this file did not change in v1.4.1, v1.4.2, v1.4.3, v1.4.4 or v1.4.5 (v1.4.3 reshapes 15 BCB meshes of the main file and 16 refit meshes of the Sindae add-on, and v1.4.4 reshapes some SBBF meshes of the main file and adds cloth data to some refit records, not the lists; v1.4.5 changes no garment; the Sindae add-on's new Imported Outfits and BCB Unique Tav Data routes are described in KNOWN_ISSUES_v1.4.5.md), so it keeps its v1.3 filename. Two figures have been corrected: the main pak spans **342** distinct base-game garment meshes (not 343), and the SCO add-on row now reflects the v1.4.1 add-on. The underwear refits new in v1.4.1 — 35 Tiefling rows and 42 human-family rows — are registered separately and are not listed in the tables below. The add-on this file calls the “BCB add-on” is now named **Cloth Morph Sindae Add-On**; the file name (`ClothMorphBCB.pak`) and its 154/27 split are unchanged. Since v1.4.2 it works with BCBPak or BCB Unique Tav Data; with BCB Unique Tav Data, 141 of its 154 garments are present (see KNOWN_ISSUES_v1.4.5.md).
+> **Carried forward unchanged into v1.4.1, v1.4.2, v1.4.3, v1.4.4, v1.4.5 and v1.4.7.** The *base-game* garment lists in this file did not change in v1.4.1, v1.4.2, v1.4.3, v1.4.4, v1.4.5 or v1.4.7 (v1.4.3 reshapes 15 BCB meshes of the main file and 16 refit meshes of the Sindae add-on, and v1.4.4 reshapes some SBBF meshes of the main file and adds cloth data to some refit records, not the lists; v1.4.5 and v1.4.7 change no garment mesh of the main file; the Sindae add-on's Imported Outfits and BCB Unique Tav Data routes of v1.4.3 and its fits for Sindae's re-cut outfits of v1.4.7 are described in KNOWN_ISSUES_v1.4.7.md), so it keeps its v1.3 filename. Two figures have been corrected: the main pak spans **342** distinct base-game garment meshes (not 343), and the SCO add-on row now reflects the v1.4.1 add-on. The underwear refits new in v1.4.1 — 35 Tiefling rows and 42 human-family rows — are registered separately and are not listed in the tables below. The add-on this file calls the “BCB add-on” is now named **Cloth Morph Sindae Add-On**; the file name (`ClothMorphBCB.pak`) and its 154/27 split are unchanged. Since v1.4.2 it works with BCBPak or BCB Unique Tav Data; with BCB Unique Tav Data, 141 of its 154 garments are present (see KNOWN_ISSUES_v1.4.7.md).
 Names are the mod's internal mesh names (the in-game item name may differ).
 
 ## Summary
@@ -8,7 +8,7 @@ Names are the mod's internal mesh names (the in-game item name may differ).
 |---|---|---|---|
 | Base-game garments — Vanilla / SBBF / BCB (**main pak `ClothMorphRuntime`**) | 342 meshes / 1,321 active refits (479 Vanilla, 437 SBBF, 405 BCB) | see notes | — |
 | BCB add-on (ClothMorphBCB) | 154 morphed to Vanilla+SBBF | 27 excluded | BCBPak or BCB Unique Tav Data (Nexus 2351) + Sindae's Texture Pack (Nexus 9716) |
-| SCO add-on (ClothMorphSCO) | 395 routes over 135 source visuals; 86 SBBF + 79 BCB + 9 Vanilla meshes (v1.4.1 added the Drow, Druid and Oathbreaker routes, the SCO add-on v1.4.3 four Bard Dress meshes for BCBScantily; the per-garment tables below are the v1.3 set) | 16 ship SCO's original mesh (see KNOWN_ISSUES_v1.4.5.md) | SCO (Nexus 2617) |
+| SCO add-on (ClothMorphSCO) | 395 routes over 135 source visuals; 86 SBBF + 79 BCB + 9 Vanilla meshes (v1.4.1 added the Drow, Druid and Oathbreaker routes, the SCO add-on v1.4.3 four Bard Dress meshes for BCBScantily; the per-garment tables below are the v1.3 set) | 16 ship SCO's original mesh (see KNOWN_ISSUES_v1.4.7.md) | SCO (Nexus 2617) |
 
 ---
 
@@ -435,7 +435,7 @@ Oathbreaker Heels* outfit (the morph does not apply) and *Full Metal Dress / Cor
 ## 2. BCB add-on (ClothMorphBCB) — 154 included, 27 excluded
 Requires **BCBPak or BCB Unique Tav Data by Sindae (Nexus 2351)** and **Sindae's Texture Pack (Nexus 9716)**. Included garments are morphed so BCB outfits fit the
 Vanilla and SBBF bodies (they keep their native fit on the BCB body). With BCB Unique Tav Data instead of BCBPak, 141 of
-the 154 are present; the 13 that exist only in BCBPak are listed in `KNOWN_ISSUES_v1.4.5.md`.
+the 154 are present; the 13 that exist only in BCBPak are listed in `KNOWN_ISSUES_v1.4.7.md`.
 
 ### Included (154)
 
@@ -640,7 +640,7 @@ At v1.3 the add-on shipped **79 meshes in each of its SBBF and BCB folders**; v1
 
 **New in v1.3:** the skin-tightening pass was re-run over the **BCB** cuts as well as the SBBF ones. The v1.3 tightening pass gives tighter SBBF and BCB fits on 32 garments.
 
-⚠ **16 of the garments in the second group ship SCO's original, unrefitted mesh in every mode** and therefore clip on SBBF and BCB. That is a conversion limitation, not a fit choice — see `KNOWN_ISSUES_v1.4.5.md`.
+⚠ **16 of the garments in the second group ship SCO's original, unrefitted mesh in every mode** and therefore clip on SBBF and BCB. That is a conversion limitation, not a fit choice — see `KNOWN_ISSUES_v1.4.7.md`.
 
 ### Received the improved SBBF fit in v1.2 (58)
 
@@ -742,4 +742,4 @@ The remaining two — the *Wavemother Robe* variants — are a different case: t
   of those clones — the Moonshadow Armor pieces — are deliberately not refitted and pass through
   unchanged. So **479** Vanilla refits are active.
 - The SCO add-on shipped **79** meshes per body folder at v1.3; v1.4.1 shipped **85 SBBF / 79 BCB / 6 Vanilla**; the SCO add-on v1.4.3 ships **86 SBBF / 79 BCB / 9 Vanilla**. The v1.2 counts of 76/58/18 above describe the SCO *source* garments the v1.2 fit pass operated on.
-- The BCB (Sindae) add-on's 154/27 split is unchanged since v1.2; v1.4.3 reworks 16 of its refit meshes and adds the Imported Outfits and BCB Unique Tav Data routes.
+- The BCB (Sindae) add-on's 154/27 split is unchanged since v1.2; v1.4.3 reworks 16 of its refit meshes and adds the Imported Outfits and BCB Unique Tav Data routes, and v1.4.7 adds fits for Sindae's outfits re-cut from base-game clothes (listed in `KNOWN_ISSUES_v1.4.7.md`).

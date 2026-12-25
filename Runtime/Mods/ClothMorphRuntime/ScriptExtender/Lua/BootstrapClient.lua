@@ -386,7 +386,7 @@ pcall(function()
     end)
 end)
 
-Log("BootstrapClient v4.26 loaded (Runtime 1.4.5.0). Commands (forward to server): "
+Log("BootstrapClient v4.29 loaded (Runtime 1.4.7.0). Commands (forward to server): "
     .. "!cm_setbody !cm_cyclebody !cm_setclothed !cm_seterace !cm_erpass !cm_erstatus !cm_refresh "
     .. "!cm_applyccsv !cm_revert !cm_resetorig !cm_status !cm_checkbody ; "
     .. "!cm_findoverride !cm_visdump (local client scans). Hotkeys: bind in MCM (unbound by default). MCM Revert button.")
